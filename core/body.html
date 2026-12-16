@@ -1,0 +1,293 @@
+<!-- ════════════════════════════════════════════════════════════════════════════
+     TELA: Carregando (mostrada inicialmente até auth resolver)
+     ════════════════════════════════════════════════════════════════════════════ -->
+<div id="auth-loading" class="auth-screen">
+  <div class="auth-spinner"></div>
+  <p class="auth-loading-text">Carregando…</p>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     TELA: Login
+     ════════════════════════════════════════════════════════════════════════════ -->
+<div id="auth-login" class="auth-screen hidden">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-bg">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+      </div>
+    </div>
+    <h1 class="auth-title">Agenda {{CHURCH_NAME}}</h1>
+    <p class="auth-subtitle">Entre com sua conta para continuar</p>
+
+    <div id="auth-error" class="auth-error hidden"></div>
+
+    <!-- MODO: GOOGLE -->
+    <div id="auth-mode-google" class="auth-mode">
+      <button id="auth-google-btn" class="auth-btn auth-btn-google">
+        <svg viewBox="0 0 48 48" style="width: 20px; height: 20px;">
+          <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917"/>
+          <path fill="#FF3D00" d="m6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C16.318 4 9.656 8.337 6.306 14.691"/>
+          <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44"/>
+          <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917"/>
+        </svg>
+        <span>Entrar com Google</span>
+      </button>
+      <div class="auth-divider"><span>ou</span></div>
+      <button id="auth-show-email" class="auth-btn auth-btn-secondary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        <span>Entrar com email e senha</span>
+      </button>
+    </div>
+
+    <!-- MODO: EMAIL/SENHA -->
+    <div id="auth-mode-email" class="auth-mode hidden">
+      <div class="auth-field">
+        <label class="auth-label" for="auth-email">Email</label>
+        <input id="auth-email" class="auth-input" type="email" autocomplete="email" placeholder="seu@email.com">
+      </div>
+      <div class="auth-field">
+        <label class="auth-label" for="auth-password">Senha</label>
+        <input id="auth-password" class="auth-input" type="password" autocomplete="current-password" placeholder="Sua senha">
+      </div>
+      <button id="auth-email-login-btn" class="auth-btn auth-btn-primary">Entrar</button>
+      <div class="auth-actions">
+        <button id="auth-show-register" class="auth-link">Criar uma conta</button>
+        <span class="auth-sep">·</span>
+        <button id="auth-forgot" class="auth-link">Esqueci a senha</button>
+      </div>
+      <button id="auth-back-google" class="auth-btn auth-btn-tertiary">
+        ← Voltar
+      </button>
+    </div>
+
+    <!-- MODO: CADASTRO -->
+    <div id="auth-mode-register" class="auth-mode hidden">
+      <p class="auth-info">
+        Após criar a conta, o(a) administrador(a) precisa aprovar seu acesso antes de você poder usar a agenda.
+      </p>
+      <div class="auth-field">
+        <label class="auth-label" for="auth-reg-email">Email</label>
+        <input id="auth-reg-email" class="auth-input" type="email" autocomplete="email" placeholder="seu@email.com">
+      </div>
+      <div class="auth-field">
+        <label class="auth-label" for="auth-reg-password">Senha (mínimo 6 caracteres)</label>
+        <input id="auth-reg-password" class="auth-input" type="password" autocomplete="new-password" placeholder="Crie uma senha forte">
+      </div>
+      <div class="auth-field">
+        <label class="auth-label" for="auth-reg-password2">Confirme a senha</label>
+        <input id="auth-reg-password2" class="auth-input" type="password" autocomplete="new-password" placeholder="Repita a senha">
+      </div>
+      <button id="auth-register-btn" class="auth-btn auth-btn-primary">Criar conta</button>
+      <button id="auth-back-login" class="auth-btn auth-btn-tertiary">← Voltar para login</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     TELA: Aguardando aprovação
+     ════════════════════════════════════════════════════════════════════════════ -->
+<div id="auth-pending" class="auth-screen hidden">
+  <div class="auth-card">
+    <div class="auth-pending-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 56px; height: 56px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    </div>
+    <h1 class="auth-title">Aguardando aprovação</h1>
+    <p class="auth-subtitle" id="auth-pending-email">Sua conta foi criada com sucesso.</p>
+    <p class="auth-info" style="margin-top: 16px;">
+      Um(a) administrador(a) precisa aprovar seu acesso e definir suas permissões.
+      <br>Entre em contato com a liderança para acelerar o processo.
+    </p>
+    <button id="auth-pending-logout" class="auth-btn auth-btn-secondary" style="margin-top: 24px;">Sair</button>
+  </div>
+</div>
+
+<div class="sticky-header">
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="logo-wrap">
+        <img src="{{LOGO_SRC}}" alt="{{CHURCH_NAME}}" />
+      </div>
+      <div class="brand-text">
+        <h1 id="hdr-church-name">{{CHURCH_NAME}}</h1>
+        <div class="agenda-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+          <span>Agenda Oficial</span>
+        </div>
+      </div>
+    </div>
+    <!-- ════════════════════════════════════════════════════════════════════════════
+         BANNER ANUAL (Ano Temático ADVEC) — texto puro (CSS), sem imagem
+         Ano atual: 2027 — "Ano da Unidade" (Jo 17:21).
+         Para o próximo ano: edite SITE_CONFIG_DEFAULTS no script E os textos abaixo
+         (o HTML estático evita "piscar" o tema antigo ao abrir).
+         ════════════════════════════════════════════════════════════════════════════ -->
+    <div class="topbar-banner" role="img" aria-label="{{YEAR_SCRIPT}} {{YEAR_SHOUT}} {{YEAR}} — {{VERSE_TITLE}} ({{VERSE_REF}})" id="hdr-banner">
+      <span class="b-year" id="hdr-year">{{YEAR}}</span>
+      <div class="b-title">
+        <span class="b-script" id="hdr-script">{{YEAR_SCRIPT}}</span>
+        <span class="b-shout" id="hdr-shout">{{YEAR_SHOUT}}</span>
+      </div>
+      <div class="b-verse">
+        <span class="b-verse-title" id="hdr-verse-title">{{VERSE_TITLE}}</span>
+        <span class="b-verse-ref" id="hdr-verse-ref">{{VERSE_REF}}</span>
+      </div>
+    </div>
+    <div class="leadership">
+      <div class="lead-row">
+        <div class="lead-label">Pastor Dirigente</div>
+        <div class="lead-name" id="hdr-leader">{{LEADER_NAME}}</div>
+      </div>
+      <div class="lead-row" id="hdr-vice-row" style="display:none">
+        <div class="lead-label">Vice Dirigente</div>
+        <div class="lead-name" id="hdr-vice"></div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div id="user-badge-container"></div>
+      <button id="add-btn" class="btn btn-gold hidden" style="display:none">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+        <span>Novo evento</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+  <div class="toolbar">
+    <div class="month-nav-group">
+      <button id="prev-month" class="btn btn-light btn-icon" aria-label="Anterior">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <h2 id="month-title" class="month-title"></h2>
+      <button id="next-month" class="btn btn-light btn-icon" aria-label="Próximo">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <button id="today-btn" class="btn btn-light" style="display: none;">Hoje</button>
+    </div>
+    <div class="view-mode-toggle" role="tablist" aria-label="Modo de visualização">
+      <button id="view-month-btn" class="vm-btn active" data-mode="month" role="tab" aria-selected="true">Mês</button>
+      <button id="view-week-btn" class="vm-btn" data-mode="week" role="tab" aria-selected="false">Semana</button>
+    </div>
+    <button id="gab-list-btn" class="btn btn-primary hidden" title="Gabinetes pastorais agendados" aria-label="Gabinetes pastorais agendados">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>Gabinetes</span>
+    </button>
+    <div class="toolbar-spacer"></div>
+    <button id="print-weekly-btn" class="btn btn-light" title="Imprimir Programação Semanal" aria-label="Imprimir Programação Semanal">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span>Programação</span>
+    </button>
+    <button id="settings-btn" class="btn btn-light btn-icon" title="Configurações" aria-label="Configurações">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <button id="filter-btn" class="btn btn-light filter-btn">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
+      <span>Filtros</span>
+      <span id="filter-badge" class="filter-badge hidden">0</span>
+    </button>
+  </div>
+</div>
+
+<main>
+  <div id="inactive-banner" class="inactive-banner hidden">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; color: var(--amber); flex-shrink: 0;">
+      <circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>
+    </svg>
+    <span><strong>Mês inativo.</strong> A agenda começa em <strong>dezembro/2026</strong>. Use as setas para avançar.</span>
+  </div>
+
+  <div id="filters-panel" class="filters-panel hidden">
+    <div class="filters-section">
+      <div class="filters-header">
+        <span class="filters-title">— Buscar —</span>
+        <button id="clear-search-btn" class="link-btn muted">Limpar busca</button>
+      </div>
+      <div class="search-grid">
+        <div class="search-field">
+          <label class="search-label" for="search-preacher">Pregador(a) / Professor(a)</label>
+          <div class="search-input-wrap">
+            <input id="search-preacher" class="search-input" type="text" list="people-list" placeholder="Ex: Márcio" autocomplete="off">
+            <button type="button" class="search-clear" data-target="search-preacher" aria-label="Limpar pregador(a)" title="Limpar">×</button>
+          </div>
+        </div>
+        <div class="search-field">
+          <label class="search-label" for="search-location">Local</label>
+          <div class="search-input-wrap">
+            <input id="search-location" class="search-input" type="text" list="locations-list" placeholder="Ex: {{CHURCH_SHORT}}, Brasília..." autocomplete="off">
+            <button type="button" class="search-clear" data-target="search-location" aria-label="Limpar local" title="Limpar">×</button>
+          </div>
+        </div>
+        <div class="search-field">
+          <label class="search-label" for="search-text">Texto livre</label>
+          <div class="search-input-wrap">
+            <input id="search-text" class="search-input" type="text" placeholder="Busca em título, pregador(a), lição, local, observações..." autocomplete="off">
+            <button type="button" class="search-clear" data-target="search-text" aria-label="Limpar texto livre" title="Limpar">×</button>
+          </div>
+        </div>
+      </div>
+      <div id="search-results-bar" class="search-results-bar hidden">
+        <div class="search-results-info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex-shrink: 0;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span id="search-results-text"></span>
+        </div>
+        <div class="search-nav">
+          <button id="search-prev-btn" class="search-nav-btn" title="Anterior (Shift+Enter)" aria-label="Resultado anterior">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span id="search-pos" class="search-pos"></span>
+          <button id="search-next-btn" class="search-nav-btn" title="Próximo (Enter)" aria-label="Próximo resultado">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="filters-section">
+      <div class="filters-header">
+        <span class="filters-title">— Mostrar dias da semana —</span>
+        <div class="filters-actions">
+          <button id="weekdays-show-all-btn" class="link-btn">Selecionar todos</button>
+          <span class="dot-sep">·</span>
+          <button id="weekdays-hide-all-btn" class="link-btn muted">Limpar</button>
+        </div>
+      </div>
+      <div id="weekday-chip-list" class="chip-list weekday-chips"></div>
+    </div>
+    <div class="filters-section">
+      <div class="filters-header">
+        <span class="filters-title">— Mostrar tipos de eventos —</span>
+        <div class="filters-actions">
+          <button id="show-all-btn" class="link-btn">Selecionar todos</button>
+          <span class="dot-sep">·</span>
+          <button id="hide-all-btn" class="link-btn muted">Limpar</button>
+        </div>
+      </div>
+      <div id="chip-list" class="chip-list"></div>
+    </div>
+  </div>
+
+  <div class="calendar-wrap">
+    <div id="month-view" class="calendar">
+      <div id="days" class="days"></div>
+    </div>
+    <div id="week-view" class="week-view hidden"></div>
+    <button id="today-btn-mobile" class="today-btn-mobile">Ir para hoje</button>
+
+    <div class="legend">
+      <div class="legend-title"><span class="ornament">✦</span>Legenda dos Tipos de Eventos</div>
+      <div id="legend-items" class="legend-items"></div>
+    </div>
+  </div>
+</main>
+
+<div id="day-modal-container"></div>
+<div id="event-modal-container"></div>
+<div id="leaders-modal-container"></div>
+<div id="gab-list-container"></div>
+<div id="gab-modal-container"></div>
+<div id="settings-modal-container"></div>
+<div id="toast-container"></div>
+
+<!-- Lista única de locais — renderizada dinamicamente a partir de state.locations -->
+<datalist id="locations-list"></datalist>
+<!-- Lista única de pessoas — renderizada dinamicamente a partir de state.people -->
+<datalist id="people-list"></datalist>
