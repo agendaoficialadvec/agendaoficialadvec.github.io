@@ -2194,3 +2194,10 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
   border-radius: 8px;
   display: block;
 }
+
+/* Participações no formulário do evento */
+.part-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.part-row .part-kind { flex: 0 0 38%; min-width: 0; }
+.part-row .part-name { flex: 1; min-width: 0; }
+.part-row .btn-icon-add { flex: 0 0 auto; }
+.event-pill .pill-parts { font-style: normal; }

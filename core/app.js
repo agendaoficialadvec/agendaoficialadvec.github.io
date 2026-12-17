@@ -33,7 +33,8 @@ const ROLE_LABELS = {
 // PALETA DE CORES (legenda da igreja — cores vivas com texto contrastante)
 // ════════════════════════════════════════════════════════════════════════════
 const MINISTRIES = {
-  CULTOS:               { label: "Cultos (Celebração, Vitória, EDP, Palavra)", color: "#00BFFF", text: "#003E5C" },
+  CULTOS:               { label: "Cultos de Celebração e Vitória",             color: "#00BFFF", text: "#003E5C" },
+  EDP:                  { label: "EDP - Escola da Palavra",                     color: "#00BFFF", text: "#003E5C" },
   SEDE:                 { label: "Advec Sede (RJ)",                            color: "#FFD600", text: "#3D2F00" },
   SANTA_CEIA:           { label: "Santa Ceia / Batismo",                        color: "#1565C0", text: "#FFFFFF" },
   CONNECT:              { label: "Connect Jovens",                              color: "#0F0F0F", text: "#FFFFFF" },
@@ -394,11 +395,11 @@ function standardSundayEvents(dateStr, date, opts) {
     events.push(template("dom_sc_1000",  "Santa Ceia (Transmissão)", "10:00", "SANTA_CEIA", ["preacher"], { preacher: "Pr. Silas Malafaia" }));
     events.push(template("dom_cel_1830", "Culto de Celebração – Noite", "18:30", "CULTOS", ["preacher"]));
   } else if (isSantaCeia) {
-    events.push(template("dom_edp_0900", "EDP", "09:00", "CULTOS", ["professor"]));
+    events.push(template("dom_edp_0900", "EDP", "09:00", "EDP", ["professor"]));
     events.push(template("dom_sc_1000",  "Santa Ceia (Transmissão)", "09:30", "SANTA_CEIA", ["preacher"], { preacher: "Pr. Silas Malafaia" }));
     events.push(template("dom_sc_1830",  "Santa Ceia (Transmissão)", "18:30", "SANTA_CEIA", ["preacher"], { preacher: "Pr. Silas Malafaia" }));
   } else {
-    events.push(template("dom_edp_0900", "EDP", "09:00", "CULTOS", ["professor", "lesson"]));
+    events.push(template("dom_edp_0900", "EDP", "09:00", "EDP", ["professor", "lesson"]));
     events.push(template("dom_cel_1000", "Culto de Celebração – Manhã", "10:00", "CULTOS", ["preacher"]));
     events.push(template("dom_cel_1830", "Culto de Celebração – Noite", "18:30", "CULTOS", ["preacher"]));
   }
@@ -1024,6 +1025,50 @@ function getCalendarDays(year, month) {
   return days;
 }
 
+// ─── PARTICIPAÇÕES: além do(a) pregador(a), o evento pode ter Cantor(a)/Banda e Outros ───
+// Guardadas em e.participations = [{ kind: "preacher" | "singer" | "other", name }]
+// (o nome vem do cadastro "Participantes"). Vale para eventos manuais e recorrentes (override por data).
+const PART_KINDS = [
+  { id: "singer",   label: "Cantor(a)/Banda", mark: "♪" },
+  { id: "preacher", label: "Pregador(a)",     mark: "✝" },
+  { id: "other",    label: "Outros",          mark: "•" },
+];
+function partKind(id) { return PART_KINDS.find(k => k.id === id) || PART_KINDS[2]; }
+function getParts(e) {
+  const arr = Array.isArray(e && e.participations) ? e.participations : [];
+  return arr
+    .filter(p => p && String(p.name || "").trim())
+    .map(p => ({ kind: partKind(p.kind).id, name: String(p.name).trim() }));
+}
+// Texto curto para a célula do calendário: "♪ Banda X · • Fulano"
+function partsShortText(e) {
+  return getParts(e).map(p => `${partKind(p.kind).mark} ${p.name}`).join(" · ");
+}
+// Texto para o PDF semanal: "Cantor(a)/Banda: X; Outros: Y"
+function partsPrintText(e) {
+  return getParts(e).map(p => `${partKind(p.kind).label}: ${p.name}`).join("; ");
+}
+function partRowHtml(kind, name) {
+  const kopts = PART_KINDS.map(k => `<option value="${k.id}" ${k.id === kind ? "selected" : ""}>${escapeHtml(k.label)}</option>`).join("");
+  return `<div class="part-row">
+    <select class="select part-kind" aria-label="Tipo de participação">${kopts}</select>
+    <select class="select part-name" aria-label="Nome (do cadastro)">${buildPeopleOptions(name)}</select>
+    <button type="button" class="btn btn-light btn-icon-add part-person-add" data-add-person-inline title="Cadastrar novo(a)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px;"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+    </button>
+    <button type="button" class="btn btn-light btn-icon-add part-remove" data-add-person-inline title="Remover esta participação">✕</button>
+  </div>`;
+}
+// Lê as linhas de participação que estão na tela (ignora as sem nome)
+function readEventParts() {
+  const list = document.getElementById("ev-parts-list");
+  if (!list) return null;
+  return [...list.querySelectorAll(".part-row")].map(r => ({
+    kind: r.querySelector(".part-kind")?.value || "other",
+    name: (r.querySelector(".part-name")?.value || "").trim(),
+  })).filter(p => p.name);
+}
+
 // Mescla recorrentes (com overrides) + manuais para uma data
 function getEventsForDate(dateStr) {
   const recurring = getRecurringEventsForDate(dateStr)
@@ -1061,7 +1106,7 @@ function applyFilters(events, dateStr) {
     if (state.selectedMinistries.size > 0 && !state.selectedMinistries.has(e.ministry)) return false;
 
     // 2) Busca de pregador (a)
-    if (preacher && !normalizeSearch(e.preacher).includes(preacher)) return false;
+    if (preacher && !normalizeSearch([e.preacher, ...getParts(e).map(p => p.name)].join(" | ")).includes(preacher)) return false;
 
     // 3) Busca de local
     if (local && !normalizeSearch(e.location).includes(local)) return false;
@@ -1070,7 +1115,7 @@ function applyFilters(events, dateStr) {
     if (txt) {
       const haystack = [
         e.title, e.preacher, e.professor, e.lesson,
-        e.location, e.notes, e.time
+        e.location, e.notes, e.time, ...getParts(e).map(p => p.name)
       ].map(normalizeSearch).join(" | ");
       if (!haystack.includes(txt)) return false;
     }
@@ -1256,20 +1301,24 @@ async function renamePerson(oldName, newName) {
     });
     await deleteDoc(doc(fbDb, "people", ok));
     // Propaga em eventos manuais e overrides
+    const hasPart = (x) => getParts(x).some(p => masterKey(p.name) === ok);
+    const renParts = (x) => (x.participations || []).map(p => (p && masterKey(p.name) === ok) ? { ...p, name: nv } : p);
     const evsToUpdate = state.manualEvents.filter(e =>
-      masterKey(e.preacher) === ok || masterKey(e.professor) === ok);
+      masterKey(e.preacher) === ok || masterKey(e.professor) === ok || hasPart(e));
     for (const e of evsToUpdate) {
       const upd = {};
       if (masterKey(e.preacher) === ok) upd.preacher = nv;
       if (masterKey(e.professor) === ok) upd.professor = nv;
+      if (hasPart(e)) upd.participations = renParts(e);
       await updateDoc(doc(fbDb, "events", e.id), upd);
     }
     for (const slotId of Object.keys(state.recurringOverrides)) {
       const o = state.recurringOverrides[slotId];
-      if (masterKey(o.preacher) === ok || masterKey(o.professor) === ok) {
+      if (masterKey(o.preacher) === ok || masterKey(o.professor) === ok || hasPart(o)) {
         const upd = {};
         if (masterKey(o.preacher) === ok) upd.preacher = nv;
         if (masterKey(o.professor) === ok) upd.professor = nv;
+        if (hasPart(o)) upd.participations = renParts(o);
         await updateDoc(doc(fbDb, "overrides", slotId), upd);
       }
     }
@@ -1735,7 +1784,7 @@ async function applyRecurringToFuture(editing, fields) {
 async function transferRecurringSchedule(templateId, oldDow, newDow, fromStr) {
   if (!isAdminUser()) return 0;
   const COPY_FIELDS = ["title", "time", "preacher", "professor", "lesson",
-                       "location", "notes", "flyer", "featuredInWeekly", "showInWeeklyProgram"];
+                       "location", "notes", "flyer", "featuredInWeekly", "showInWeeklyProgram", "participations"];
   const meta = MOVABLE_RECURRING.find(x => x.templateId === templateId);
   const start = parseDate(fromStr);
   const end = new Date(start.getFullYear() + 1, 11, 31);   // até 31/dez do ano seguinte
@@ -2172,6 +2221,9 @@ function renderCalendar() {
         line3 = "Lição a definir";
       }
 
+      // Participações (Cantor(a)/Banda, Outros…)
+      const partsTxt = partsShortText(e);
+
       // Linha 4 — Observações (só aparece no computador, via CSS)
       const notesTxt = (e.notes || "").trim();
 
@@ -2182,6 +2234,7 @@ function renderCalendar() {
         <span class="pill-line1">${e.time ? `<span class="ev-time">${escapeHtml(formatTime(e.time))}</span>` : ""}<span class="pill-title">${escapeHtml(e.title)}</span>${e.flyer ? `<span class="pill-flyer-badge" title="Tem flyer"><svg class="pill-flyer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>` : ""}</span>
         ${line2 ? `<span class="pill-line2">${escapeHtml(line2)}</span>` : ""}
         ${line3 ? `<span class="pill-line3 ${!e.lesson ? 'pill-line3-empty' : ''}">${escapeHtml(line3)}</span>` : ""}
+        ${partsTxt ? `<span class="pill-line2 pill-parts">${escapeHtml(partsTxt)}</span>` : ""}
         ${notesTxt ? `<span class="pill-notes">${escapeHtml(notesTxt)}</span>` : ""}
       </div>`;
     }).join("");
@@ -3045,6 +3098,14 @@ function renderEventDetails(e, isEmpty) {
       </div>`);
     }
   }
+  // Participações (Cantor(a)/Banda, Outros…)
+  for (const p of getParts(e)) {
+    const k = partKind(p.kind);
+    parts.push(`<div class="event-detail">
+      <span class="event-detail-icon" style="display:inline-block; width:16px; text-align:center; font-weight:700;">${k.mark}</span>
+      <span><strong>${escapeHtml(k.label)}:</strong> ${personChipHtml(p.name, lookupGuestStatus(p.name))}</span>
+    </div>`);
+  }
   // Local
   if (e.location) {
     parts.push(`<div class="event-detail">
@@ -3112,7 +3173,7 @@ function renderSettingsModal() {
   if (tab === "people") {
     const items = state.people;
     bodyHtml = `
-      <p class="settings-hint">Cadastre aqui os(as) pregadores(as) e professores(as). Quem está nessa lista aparece como opção ao preencher eventos. Marque <strong>"Convidado(a)"</strong> em quem <strong>não é membro da Advec ${escapeHtml(CFG.shortName)}</strong> — o nome aparecerá destacado em dourado no calendário.</p>
+      <p class="settings-hint">Cadastre aqui as pessoas e bandas que participam dos eventos: pregadores(as), professores(as), cantores(as), bandas e outros. Quem está nessa lista aparece como opção ao preencher eventos. Marque <strong>"Convidado(a)"</strong> em quem <strong>não é membro da Advec ${escapeHtml(CFG.shortName)}</strong> — o nome aparecerá destacado em dourado no calendário.</p>
       <div class="settings-list">
         ${items.length === 0
           ? `<div class="settings-empty">Ninguém cadastrado ainda. Use o campo abaixo para adicionar.</div>`
@@ -3120,7 +3181,7 @@ function renderSettingsModal() {
         }
       </div>
       <div class="settings-add-row">
-        <input id="settings-new-person" type="text" placeholder="Ex: Pr. Márcio Nascimento" autocomplete="off">
+        <input id="settings-new-person" type="text" placeholder="Ex: Pr. Márcio Nascimento ou Banda Vitória" autocomplete="off">
         <label class="field-checkbox" style="margin: 0; padding: 0 4px;">
           <input id="settings-new-person-guest" type="checkbox">
           <span>Convidado(a)</span>
@@ -3706,7 +3767,7 @@ function renderSettingsModal() {
 
   // Botões de tabs — adiciona Users e Backup só para admin
   const tabsHtml = `
-    <button class="settings-tab ${tab === 'people' ? 'active' : ''}" data-settings-tab="people">Pregadores(as) e Professores(as)</button>
+    <button class="settings-tab ${tab === 'people' ? 'active' : ''}" data-settings-tab="people">Participantes</button>
     <button class="settings-tab ${tab === 'locations' ? 'active' : ''}" data-settings-tab="locations">Locais</button>
     <button class="settings-tab ${tab === 'ministries' ? 'active' : ''}" data-settings-tab="ministries">Tipos de Eventos</button>
     <button class="settings-tab ${tab === 'periods' ? 'active' : ''}" data-settings-tab="periods">Períodos Especiais</button>
@@ -4873,6 +4934,7 @@ function syncEventFormToState() {
   const tm = $("#ev-time"); if (tm) e.time = tm.value;
   const mn = $("#ev-ministry"); if (mn) e.ministry = mn.value;
   const pr = $("#ev-preacher"); if (pr) e.preacher = pr.value;
+  const pts = readEventParts(); if (pts) e.participations = pts;
   const pf = $("#ev-professor"); if (pf) e.professor = pf.value;
   const ls = $("#ev-lesson"); if (ls) e.lesson = ls.value;
   const lc = $("#ev-location"); if (lc) e.location = lc.value;
@@ -4903,6 +4965,10 @@ function renderEventModal() {
     notes: e.notes || "",
     flyer: e.flyer || "",
   };
+  const formParts = Array.isArray(e.participations) ? e.participations.filter(p => p && p.name) : [];
+  // Evento manual: EDP pede só Professor(a) e Lição; os demais tipos pedem Pregador(a).
+  // (a tela alterna sozinha quando o tipo muda; veja applyTypeBlocks)
+  const isEdpNow = !isRecurring && formData.ministry === "EDP";
 
   const fields = isRecurring ? (e.editableFields || []) : ["preacher", "professor", "lesson", "location"];
   const showPreacher  = !isRecurring || fields.includes("preacher");
@@ -4990,7 +5056,7 @@ function renderEventModal() {
           ${recurringInfoBlock}
           ${manualFieldsBlock}
           ${showPreacher ? `
-            <div class="field">
+            <div class="field" data-block="preacher" style="${isEdpNow ? "display: none;" : ""}">
               <label class="field-label" for="ev-preacher">Pregador(a)</label>
               <div class="select-with-action">
                 <select id="ev-preacher" class="select">${buildPeopleOptions(formData.preacher)}</select>
@@ -5004,7 +5070,7 @@ function renderEventModal() {
             </div>
           ` : ""}
           ${showProfessor ? `
-            <div class="field">
+            <div class="field" data-block="edp" style="${(!isRecurring && !isEdpNow) ? "display: none;" : ""}">
               <label class="field-label" for="ev-professor">Professor(a)</label>
               <div class="select-with-action">
                 <select id="ev-professor" class="select">${buildPeopleOptions(formData.professor)}</select>
@@ -5018,11 +5084,17 @@ function renderEventModal() {
             </div>
           ` : ""}
           ${showLesson ? `
-            <div class="field">
+            <div class="field" data-block="edp" style="${(!isRecurring && !isEdpNow) ? "display: none;" : ""}">
               <label class="field-label" for="ev-lesson">Lição</label>
               <input id="ev-lesson" class="input" type="text" value="${escapeHtml(formData.lesson)}" placeholder="Ex: Lição 5 — Fé">
             </div>
           ` : ""}
+          <div class="field" id="ev-parts-field">
+            <label class="field-label">Participações</label>
+            <div id="ev-parts-list">${formParts.map(p => partRowHtml(partKind(p.kind).id, p.name)).join("")}</div>
+            <button type="button" id="ev-parts-add" class="btn btn-light btn-sm" data-add-person-inline style="margin-top: 2px;">+ Adicionar participação</button>
+            <div class="field-hint" style="margin-top: 6px; color: var(--muted); font-size: 12px;">Escolha o tipo (Cantor(a)/Banda, Pregador(a) ou Outros) e o nome no cadastro de Participantes. Pode adicionar quantas precisar.</div>
+          </div>
           ${showLocation ? `
             <div class="field">
               <label class="field-label" for="ev-location">Local</label>
@@ -5112,17 +5184,46 @@ function renderEventModal() {
 
   // ministry preview (apenas para manual)
   const minSelect = $("#ev-ministry");
+  // EDP → só Professor(a) e Lição; qualquer outro tipo → só Pregador(a)
+  const applyTypeBlocks = () => {
+    if (!minSelect) return;
+    const edp = minSelect.value === "EDP";
+    $("#event-modal-container").querySelectorAll('[data-block="preacher"]').forEach(b => { b.style.display = edp ? "none" : ""; });
+    $("#event-modal-container").querySelectorAll('[data-block="edp"]').forEach(b => { b.style.display = edp ? "" : "none"; });
+  };
   if (minSelect) {
     minSelect.addEventListener("change", (ev) => {
       const mn = getMinistryInfo(ev.target.value);
       $("#ministry-preview-dot").style.background = mn.color;
       $("#ministry-preview-label").textContent = mn.label;
+      applyTypeBlocks();
     });
   }
 
+  // Participações: adicionar/remover linhas e cadastrar pessoa/banda sem sair do form
+  const partsList = $("#ev-parts-list");
+  $("#ev-parts-add")?.addEventListener("click", () => {
+    partsList.insertAdjacentHTML("beforeend", partRowHtml("singer", ""));
+  });
+  partsList?.addEventListener("click", async (ev) => {
+    const row = ev.target.closest(".part-row"); if (!row) return;
+    if (ev.target.closest(".part-remove")) { row.remove(); return; }
+    if (ev.target.closest(".part-person-add")) {
+      const name = window.prompt("Nome da pessoa ou banda a cadastrar:");
+      if (!name || !name.trim()) return;
+      const isGuest = window.confirm(`"${name.trim()}" é convidado(a) (não é da Advec ${CFG.shortName})?\n\nOK = convidado(a) · Cancelar = membro local`);
+      const ok = await addPerson(name, isGuest);
+      if (!ok) { showToast("Já existe alguém com esse nome", "error"); return; }
+      const sel = row.querySelector(".part-name");
+      sel.innerHTML = buildPeopleOptions(name.trim());
+      sel.value = name.trim();
+      showToast("Cadastrado(a)", "success");
+    }
+  });
+
   // Botões "+" para cadastrar pregador(a)/professor(a) sem sair do form
   const handleAddPersonInline = (selectId, hintId) => () => {
-    const name = window.prompt("Nome do(a) pregador(a) / professor(a) a cadastrar:");
+    const name = window.prompt("Nome da pessoa ou banda a cadastrar:");
     if (!name || !name.trim()) return;
     const isGuest = window.confirm(`"${name.trim()}" é convidado(a) (não é da Advec ${CFG.shortName})?\n\nOK = convidado(a) · Cancelar = membro local`);
     const ok = addPerson(name, isGuest);
@@ -5202,10 +5303,14 @@ function renderEventModal() {
   // Save
   $("#save-event")?.addEventListener("click", () => {
     const editing = state.editingEvent;
+    // Campo escondido (tipo de evento não usa) não é gravado: fica vazio.
+    const vis = (id) => { const el = $(id); if (!el) return false; const b = el.closest("[data-block]"); return !b || b.style.display !== "none"; };
+    const val = (id) => vis(id) ? ($(id).value || "").trim() : "";
     const data = {
-      preacher: $("#ev-preacher")?.value.trim() || "",
-      professor: $("#ev-professor")?.value.trim() || "",
-      lesson: $("#ev-lesson")?.value.trim() || "",
+      preacher: val("#ev-preacher"),
+      professor: val("#ev-professor"),
+      lesson: val("#ev-lesson"),
+      participations: readEventParts() || [],
       notes: $("#ev-notes")?.value.trim() || "",
       featuredInWeekly: $("#ev-featured")?.checked || false,
       showInWeeklyProgram: $("#ev-show-in-weekly")?.checked !== false,  // default true
@@ -5414,7 +5519,8 @@ function buildWeeklyProgramHtml() {
       const guestTag = isPersonGuest(who)
         ? ` <span class="guest-tag">✦ convidado(a)</span>`
         : "";
-      return `<li>${escapeHtml(main)}${who ? ` <strong>— ${escapeHtml(who)}</strong>${guestTag}` : ""}</li>`;
+      const extra = partsPrintText(ev);
+      return `<li>${escapeHtml(main)}${who ? ` <strong>— ${escapeHtml(who)}</strong>${guestTag}` : ""}${extra ? ` <em>(${escapeHtml(extra)})</em>` : ""}</li>`;
     }).join("");
     const periodLis = periods.map(p =>
       `<li class="period-li"><span class="period-chip" style="background: #C9A14A; color: #0B3A5B;">${escapeHtml(p.name)}</span></li>`
