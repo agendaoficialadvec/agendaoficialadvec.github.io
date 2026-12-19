@@ -2212,7 +2212,7 @@ function renderCalendar() {
       }
       // O(a) pregador(a) sempre aparece com o rótulo "Palavra:" (assim não se confunde com Louvor etc.)
       if (e.preacher) line2 = `Palavra: ${line2}`;
-      if (isGuestLine) line2 = `${line2} · ✦ convidado(a)`;
+      if (isGuestLine) line2 = `${line2}\u00A0✦`;
 
       // Linha 3 — Lição (só aparece se o tipo de evento tem lição editável)
       let line3 = "";
@@ -2227,7 +2227,7 @@ function renderCalendar() {
       const partsHtml = getParts(e).map(p => {
         const k = partKind(p.kind);
         const g = lookupGuestStatus(p.name);
-        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${k.mark} ${escapeHtml(k.label)}: ${escapeHtml(p.name)}${g ? " · ✦ convidado(a)" : ""}</span>`;
+        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${k.mark} ${escapeHtml(k.label)}: ${escapeHtml(p.name)}${g ? "\u00A0✦" : ""}</span>`;
       }).join("");
 
       // Linha 4 — Observações (só aparece no computador, via CSS)
@@ -3050,7 +3050,7 @@ function bindEventCardHandlers(rootEl) {
 // Para convidados(as) acrescenta o sufixo dourado " · ✦ convidado(a)".
 function personChipHtml(name, isGuest) {
   if (isGuest) {
-    return `<span class="person-chip guest">${escapeHtml(name)} <span class="person-chip-suffix">· ✦ convidado(a)</span></span>`;
+    return `<span class="person-chip guest">${escapeHtml(name)} <span class="person-chip-suffix">✦</span></span>`;
   }
   return `<span class="person-chip">${escapeHtml(name)}</span>`;
 }
@@ -4774,7 +4774,7 @@ function buildPeopleOptions(currentValue) {
 
   state.people.forEach(p => {
     const sel = masterKey(p.name) === masterKey(current) ? "selected" : "";
-    const tag = p.isGuest ? " ✦ convidado(a)" : "";
+    const tag = p.isGuest ? " ✦" : "";
     opts.push(`<option value="${escapeHtml(p.name)}" ${sel}>${escapeHtml(p.name)}${tag}</option>`);
   });
 
@@ -5523,7 +5523,7 @@ function buildWeeklyProgramHtml() {
       const who = ev.preacher || ev.professor || "";
       const main = parts.join(" | ");
       const guestTag = isPersonGuest(who)
-        ? ` <span class="guest-tag">✦ convidado(a)</span>`
+        ? ` <span class="guest-tag">✦</span>`
         : "";
       const extra = partsPrintText(ev);
       return `<li>${escapeHtml(main)}${who ? ` <strong>— ${escapeHtml(who)}</strong>${guestTag}` : ""}${extra ? ` <em>(${escapeHtml(extra)})</em>` : ""}</li>`;
