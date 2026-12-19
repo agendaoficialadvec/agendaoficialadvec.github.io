@@ -1029,8 +1029,8 @@ function getCalendarDays(year, month) {
 // Guardadas em e.participations = [{ kind: "preacher" | "singer" | "other", name }]
 // (o nome vem do cadastro "Participantes"). Vale para eventos manuais e recorrentes (override por data).
 const PART_KINDS = [
-  { id: "singer",   label: "Cantor(a)/Banda", mark: "♪" },
-  { id: "preacher", label: "Pregador(a)",     mark: "✝" },
+  { id: "singer",   label: "Louvor",          mark: "♪" },
+  { id: "preacher", label: "Palavra",         mark: "✝" },
   { id: "other",    label: "Outros",          mark: "•" },
 ];
 function partKind(id) { return PART_KINDS.find(k => k.id === id) || PART_KINDS[2]; }
@@ -2210,8 +2210,8 @@ function renderCalendar() {
         if ((e.editableFields || []).includes("preacher")) line2 = "Pregador(a) a definir";
         else if ((e.editableFields || []).includes("professor")) line2 = "Professor(a) a definir";
       }
-      // Quando o evento tem participações, o(a) pregador(a) ganha o rótulo para não confundir com cantor(a)/banda
-      if (e.preacher && getParts(e).length > 0) line2 = `Pregador(a): ${line2}`;
+      // O(a) pregador(a) sempre aparece com o rótulo "Palavra:" (assim não se confunde com Louvor etc.)
+      if (e.preacher) line2 = `Palavra: ${line2}`;
       if (isGuestLine) line2 = `${line2} · ✦ convidado(a)`;
 
       // Linha 3 — Lição (só aparece se o tipo de evento tem lição editável)
@@ -2238,7 +2238,7 @@ function renderCalendar() {
         : `color: ${m.text}; background: ${m.color}; border-left-color: ${m.color};`;
       return `<div class="event-pill ${isEmpty ? "recurring-empty" : ""} ${isGuestLine ? "guest-line" : ""}" style="${styleStr}" title="${escapeHtml(e.title)}${line2 ? ' — ' + escapeHtml(line2) : ''}${line3 ? ' — ' + escapeHtml(line3) : ''}${isGuestLine ? ' (convidado(a))' : ''}${e.flyer ? ' (com flyer)' : ''}${notesTxt ? '\n' + escapeHtml(notesTxt) : ''}">
         <span class="pill-line1">${e.time ? `<span class="ev-time">${escapeHtml(formatTime(e.time))}</span>` : ""}<span class="pill-title">${escapeHtml(e.title)}</span>${e.flyer ? `<span class="pill-flyer-badge" title="Tem flyer"><svg class="pill-flyer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>` : ""}</span>
-        ${line2 ? `<span class="pill-line2 ${(isGuestLine || getParts(e).length > 0) ? "pill-wrap" : ""}">${escapeHtml(line2)}</span>` : ""}
+        ${line2 ? `<span class="pill-line2 ${(isGuestLine || e.preacher || getParts(e).length > 0) ? "pill-wrap" : ""}">${escapeHtml(line2)}</span>` : ""}
         ${line3 ? `<span class="pill-line3 ${!e.lesson ? 'pill-line3-empty' : ''}">${escapeHtml(line3)}</span>` : ""}
         ${partsHtml}
         ${notesTxt ? `<span class="pill-notes">${escapeHtml(notesTxt)}</span>` : ""}
@@ -3066,7 +3066,7 @@ function renderEventDetails(e, isEmpty) {
       const isGuest = lookupGuestStatus(e.preacher, e.preacherIsGuest);
       parts.push(`<div class="event-detail">
         <svg class="icon-sm event-detail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span><strong>Pregador(a):</strong> ${personChipHtml(e.preacher, isGuest)}</span>
+        <span><strong>Palavra:</strong> ${personChipHtml(e.preacher, isGuest)}</span>
       </div>`);
     } else if (e.isRecurring && fields.includes("preacher") && askPerson) {
       parts.push(`<div class="event-detail event-detail-empty">
@@ -5099,7 +5099,7 @@ function renderEventModal() {
             <label class="field-label">Participações</label>
             <div id="ev-parts-list">${formParts.map(p => partRowHtml(partKind(p.kind).id, p.name)).join("")}</div>
             <button type="button" id="ev-parts-add" class="btn btn-light btn-sm" data-add-person-inline style="margin-top: 2px;">+ Adicionar participação</button>
-            <div class="field-hint" style="margin-top: 6px; color: var(--muted); font-size: 12px;">Escolha o tipo (Cantor(a)/Banda, Pregador(a) ou Outros) e o nome no cadastro de Participantes. Pode adicionar quantas precisar.</div>
+            <div class="field-hint" style="margin-top: 6px; color: var(--muted); font-size: 12px;">Escolha o tipo (Louvor, Palavra ou Outros) e o nome no cadastro de Participantes. Pode adicionar quantas precisar.</div>
           </div>
           ${showLocation ? `
             <div class="field">
