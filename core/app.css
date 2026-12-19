@@ -2200,4 +2200,31 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 .part-row .part-kind { flex: 0 0 38%; min-width: 0; }
 .part-row .part-name { flex: 1; min-width: 0; }
 .part-row .btn-icon-add { flex: 0 0 auto; }
-.event-pill .pill-parts { font-style: normal; }
+
+/* Participações na célula do calendário: cada uma num chip com o tipo; pode quebrar linha */
+.event-pill .pill-line2.pill-part {
+  display: block; width: fit-content;
+  white-space: normal; overflow: visible; text-overflow: clip;
+  line-height: 1.25; font-style: normal; color: #FFFDF7;
+}
+.event-pill.guest-line .pill-line2.pill-part { color: #FFFDF7; font-style: normal; }
+.event-pill .pill-line2.pill-part.pill-guest,
+.event-pill.guest-line .pill-line2.pill-part.pill-guest { color: var(--gold-light); font-style: italic; }
+.event-pill.recurring-empty .pill-line2.pill-part { background: var(--navy-deep); color: #FFFDF7; opacity: 1; padding: 1.5px 7px; font-style: normal; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+
+/* Participações no detalhe do evento: ícone alinhado ao topo; rótulo e nome ficam juntos */
+.event-detail.event-detail-part { align-items: flex-start; }
+.event-detail-mark { display: inline-block; width: 16px; text-align: center; font-weight: 700; margin-top: 1px; }
+.event-detail-part-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+
+/* Nome longo (convidado(a) ou com rótulo de participação): quebra de linha em vez de cortar com "…" */
+.event-pill .pill-line2.pill-wrap {
+  display: block; width: fit-content;
+  white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25;
+}
+/* Celular: linha de participação compacta para rótulo e nome caberem juntos */
+@media (max-width: 520px) {
+  .event-detail-part-body { gap: 3px 6px; font-size: 12.5px; }
+  .event-detail-part-body .person-chip { padding: 2px 8px; font-size: 12.5px; }
+  .event-detail-part-body .person-chip-suffix { font-size: 0.88em; }
+}

@@ -2210,6 +2210,8 @@ function renderCalendar() {
         if ((e.editableFields || []).includes("preacher")) line2 = "Pregador(a) a definir";
         else if ((e.editableFields || []).includes("professor")) line2 = "Professor(a) a definir";
       }
+      // Quando o evento tem participações, o(a) pregador(a) ganha o rótulo para não confundir com cantor(a)/banda
+      if (e.preacher && getParts(e).length > 0) line2 = `Pregador(a): ${line2}`;
       if (isGuestLine) line2 = `${line2} · ✦ convidado(a)`;
 
       // Linha 3 — Lição (só aparece se o tipo de evento tem lição editável)
@@ -2222,7 +2224,11 @@ function renderCalendar() {
       }
 
       // Participações (Cantor(a)/Banda, Outros…)
-      const partsTxt = partsShortText(e);
+      const partsHtml = getParts(e).map(p => {
+        const k = partKind(p.kind);
+        const g = lookupGuestStatus(p.name);
+        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${k.mark} ${escapeHtml(k.label)}: ${escapeHtml(p.name)}${g ? " · ✦ convidado(a)" : ""}</span>`;
+      }).join("");
 
       // Linha 4 — Observações (só aparece no computador, via CSS)
       const notesTxt = (e.notes || "").trim();
@@ -2232,9 +2238,9 @@ function renderCalendar() {
         : `color: ${m.text}; background: ${m.color}; border-left-color: ${m.color};`;
       return `<div class="event-pill ${isEmpty ? "recurring-empty" : ""} ${isGuestLine ? "guest-line" : ""}" style="${styleStr}" title="${escapeHtml(e.title)}${line2 ? ' — ' + escapeHtml(line2) : ''}${line3 ? ' — ' + escapeHtml(line3) : ''}${isGuestLine ? ' (convidado(a))' : ''}${e.flyer ? ' (com flyer)' : ''}${notesTxt ? '\n' + escapeHtml(notesTxt) : ''}">
         <span class="pill-line1">${e.time ? `<span class="ev-time">${escapeHtml(formatTime(e.time))}</span>` : ""}<span class="pill-title">${escapeHtml(e.title)}</span>${e.flyer ? `<span class="pill-flyer-badge" title="Tem flyer"><svg class="pill-flyer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>` : ""}</span>
-        ${line2 ? `<span class="pill-line2">${escapeHtml(line2)}</span>` : ""}
+        ${line2 ? `<span class="pill-line2 ${(isGuestLine || getParts(e).length > 0) ? "pill-wrap" : ""}">${escapeHtml(line2)}</span>` : ""}
         ${line3 ? `<span class="pill-line3 ${!e.lesson ? 'pill-line3-empty' : ''}">${escapeHtml(line3)}</span>` : ""}
-        ${partsTxt ? `<span class="pill-line2 pill-parts">${escapeHtml(partsTxt)}</span>` : ""}
+        ${partsHtml}
         ${notesTxt ? `<span class="pill-notes">${escapeHtml(notesTxt)}</span>` : ""}
       </div>`;
     }).join("");
@@ -3101,9 +3107,9 @@ function renderEventDetails(e, isEmpty) {
   // Participações (Cantor(a)/Banda, Outros…)
   for (const p of getParts(e)) {
     const k = partKind(p.kind);
-    parts.push(`<div class="event-detail">
-      <span class="event-detail-icon" style="display:inline-block; width:16px; text-align:center; font-weight:700;">${k.mark}</span>
-      <span><strong>${escapeHtml(k.label)}:</strong> ${personChipHtml(p.name, lookupGuestStatus(p.name))}</span>
+    parts.push(`<div class="event-detail event-detail-part">
+      <span class="event-detail-icon event-detail-mark">${k.mark}</span>
+      <span class="event-detail-part-body"><strong>${escapeHtml(k.label)}:</strong> ${personChipHtml(p.name, lookupGuestStatus(p.name))}</span>
     </div>`);
   }
   // Local
