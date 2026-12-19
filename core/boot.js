@@ -20,8 +20,20 @@ export async function start(CFG) {
     window.AGENDA_CONFIG = CFG;
 
     const base = new URL("./", import.meta.url);
+
+    // Versão do sistema (core/version.json, lido sempre do servidor). Vai na URL dos arquivos para o
+    // navegador nunca ficar com cópia antiga depois de uma atualização.
+    let ver = "0";
+    try {
+      const vr = await fetch(new URL("version.json", base) + "?t=" + Date.now(), { cache: "no-store" });
+      if (vr.ok) ver = String((await vr.json()).v || "0");
+    } catch (_) {}
+    const q = "?v=" + encodeURIComponent(ver);
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = new URL("app.css", base).href + q;
+    document.head.appendChild(css);
     const logoSrc = CFG.logo || new URL("logo.jpg", base).href;
-    const res = await fetch(new URL("body.html", base));
+    const res = await fetch(new URL("body.html", base) + q);
     if (!res.ok) throw new Error("body.html: HTTP " + res.status);
     let html = await res.text();
     const tokens = {
@@ -45,7 +57,7 @@ export async function start(CFG) {
       }
     } catch (_) {}
 
-    await import("./app.js");
+    await import("./app.js" + q);
   } catch (err) {
     console.error("[agenda] falha ao iniciar:", err);
     showSetupMessage(CFG, "Não foi possível carregar a agenda (" + esc(err && err.message || err) + "). Atualize a página com Ctrl + Shift + R.");
