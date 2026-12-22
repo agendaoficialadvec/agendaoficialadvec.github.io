@@ -2663,7 +2663,7 @@ function gabSectionHtml(dateStr) {
         ${g.notes ? `<div class="gab-notes">${escapeHtml(g.notes)}</div>` : ""}
       </div>
       ${editable ? `<div class="gab-actions">
-        <button type="button" class="gab-icon-btn" data-gab-msg="${g.id}" title="Enviar confirmação (WhatsApp)">✉</button>
+        <button type="button" class="gab-icon-btn" data-gab-msg="${g.id}" title="Enviar confirmação (WhatsApp)"><svg viewBox="0 0 24 24" width="16" height="16" fill="#25D366" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></button>
         <button type="button" class="gab-icon-btn" data-gab-edit="${g.id}" title="Editar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
         <button type="button" class="gab-icon-btn danger" data-gab-del="${g.id}" title="Remover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
       </div>` : ""}
@@ -2742,17 +2742,18 @@ function gabAvailFor(name) {
   const k = masterKey(name || gabLeader());
   return ((state.gabAvail && state.gabAvail.pastors) || []).find(p => masterKey(p.name) === k) || null;
 }
-// Horários da grade do(a) pastor(a) naquele dia (sem descontar os já agendados)
+// Horários da agenda do(a) pastor(a) naquele dia (sem descontar os já agendados)
 function gabSlotsFor(pastor, dateStr) {
   const a = gabAvailFor(pastor);
   if (!a || !dateStr) return [];
-  if ((a.blocked || []).includes(dateStr)) return [];
-  const dow = parseDate(dateStr).getDay();
   const step = Math.max(5, Number(a.interval) || 30);
+  let periods = ((a.days && a.days[dateStr]) || []).map(p => ({ start: p.start, end: p.end }));
+  if (!periods.length && !(a.blocked || []).includes(dateStr)) {   // cadastro antigo por dia da semana
+    const dow = parseDate(dateStr).getDay();
+    periods = (a.windows || []).filter(w => Number(w.dow) === dow).map(w => ({ start: w.start, end: w.end }));
+  }
   const out = [];
-  (a.windows || []).filter(w => Number(w.dow) === dow).forEach(w => {
-    for (let t = gabTimeToMin(w.start); t + step <= gabTimeToMin(w.end); t += step) out.push(gabMinToTime(t));
-  });
+  periods.forEach(w => { for (let t = gabTimeToMin(w.start); t + step <= gabTimeToMin(w.end); t += step) out.push(gabMinToTime(t)); });
   return [...new Set(out)].sort();
 }
 // Trava: mesmo(a) pastor(a), mesmo dia, horários que se sobrepõem (dentro do intervalo configurado; sem grade = mesmo minuto)
@@ -2781,43 +2782,61 @@ async function saveGabAvail(entry) {
   if (!canEditGab()) { showToast("Sem permissão", "error"); return false; }
   const k = masterKey(entry.name);
   const others = ((state.gabAvail && state.gabAvail.pastors) || []).filter(p => masterKey(p.name) !== k);
-  const pastors = entry.windows.length ? [...others, entry] : others;
+  const has = Object.keys(entry.days || {}).length > 0;
+  const pastors = has ? [...others, entry] : others;
   try {
     await setDoc(doc(fbDb, "gabinetes", "_disponibilidade"), { pastors, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
     state.gabAvail = { pastors };
-    showToast(entry.windows.length ? "Horários de atendimento salvos" : "Horários removidos", "success");
+    showToast(has ? "Horários de atendimento salvos" : "Horários removidos", "success");
     return true;
   } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
 }
 
-// ── Modal: cadastro de dias e horários de atendimento ──
-function gabAvailRowHtml(w) {
-  const opts = GAB_DOWS.map(d => `<option value="${d.n}" ${Number(w.dow) === d.n ? "selected" : ""}>${d.label}</option>`).join("");
-  return `<div class="gab-av-row">
-    <select class="select av-dow">${opts}</select>
-    <input class="input av-start" type="time" value="${escapeHtml(w.start)}" aria-label="Início">
+// ── Modal: cadastro dos dias (calendário) e períodos de atendimento ──
+function gabPeriodLabel(start) {
+  const h = gabTimeToMin(start) / 60;
+  return h < 12 ? "Manhã" : h < 18 ? "Tarde" : "Noite";
+}
+function gabPeriodRowHtml(p) {
+  return `<div class="gab-per-row">
+    <span class="gab-per-tag">${gabPeriodLabel(p.start)}</span>
+    <input class="input per-start" type="time" value="${escapeHtml(p.start)}" aria-label="Início">
     <span class="gab-av-sep">às</span>
-    <input class="input av-end" type="time" value="${escapeHtml(w.end)}" aria-label="Fim">
-    <button type="button" class="gab-icon-btn danger av-del" title="Remover">✕</button>
+    <input class="input per-end" type="time" value="${escapeHtml(p.end)}" aria-label="Fim">
+    <button type="button" class="gab-icon-btn danger per-del" title="Remover período">✕</button>
   </div>`;
 }
 function readGabAvailDom() {
   const d = state.gabAvailOpen; if (!d) return;
   const root = document.getElementById("gab-avail-container"); if (!root) return;
   const iv = root.querySelector("#av-interval"); if (iv) d.interval = Number(iv.value) || 30;
-  d.windows = [...root.querySelectorAll(".gab-av-row")].map(r => ({
-    dow: Number(r.querySelector(".av-dow").value), start: r.querySelector(".av-start").value, end: r.querySelector(".av-end").value,
-  }));
+  if (d.focus && d.days[d.focus]) {
+    const rows = [...root.querySelectorAll(".gab-per-row")];
+    if (rows.length || root.querySelector("#av-periods")) {
+      d.days[d.focus] = rows.map(r => ({ start: r.querySelector(".per-start").value, end: r.querySelector(".per-end").value }));
+    }
+  }
 }
 function openGabAvail(pastorName) {
   const name = pastorName || gabLeader();
   const a = gabAvailFor(name);
-  state.gabAvailOpen = {
-    name,
-    interval: a ? Number(a.interval) || 30 : 30,
-    windows: a ? (a.windows || []).map(w => ({ ...w })) : [{ dow: 1, start: "09:00", end: "12:00" }],
-    blocked: a ? [...(a.blocked || [])] : [],
-  };
+  const today = formatDate(new Date());
+  const days = {};
+  if (a) {
+    Object.keys(a.days || {}).forEach(k => { if (k >= today) days[k] = (a.days[k] || []).map(p => ({ ...p })); });
+    // Cadastro antigo por dia da semana: converte para datas dos próximos 90 dias
+    if ((a.windows || []).length) {
+      for (let i = 0; i < 90; i++) {
+        const dt = new Date(); dt.setHours(0, 0, 0, 0); dt.setDate(dt.getDate() + i);
+        const ds = formatDate(dt);
+        if ((a.blocked || []).includes(ds) || days[ds]) continue;
+        const ws = a.windows.filter(w => Number(w.dow) === dt.getDay());
+        if (ws.length) days[ds] = ws.map(w => ({ start: w.start, end: w.end }));
+      }
+    }
+  }
+  const now = new Date();
+  state.gabAvailOpen = { name, interval: a ? Number(a.interval) || 30 : 30, days, focus: null, y: now.getFullYear(), m: now.getMonth() };
   renderGabAvailModal();
 }
 function renderGabAvailModal() {
@@ -2825,8 +2844,21 @@ function renderGabAvailModal() {
   const d = state.gabAvailOpen;
   if (!d || !canEditGab()) { box.innerHTML = ""; return; }
   const today = formatDate(new Date());
-  const blocked = d.blocked.filter(x => x >= today).sort();
   const ivOpts = GAB_INTERVALS.map(n => `<option value="${n}" ${n === d.interval ? "selected" : ""}>${n} minutos</option>`).join("");
+  const first = new Date(d.y, d.m, 1);
+  const monthLabel = first.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const lead = first.getDay();
+  const dim = new Date(d.y, d.m + 1, 0).getDate();
+  let cells = "";
+  for (let i = 0; i < lead; i++) cells += `<span></span>`;
+  for (let n = 1; n <= dim; n++) {
+    const ds = formatDate(new Date(d.y, d.m, n));
+    const past = ds < today, on = !!d.days[ds], f = d.focus === ds;
+    cells += `<button type="button" class="av-day ${on ? "on" : ""} ${f ? "focus" : ""}" data-avd="${ds}" ${past ? "disabled" : ""}>${n}</button>`;
+  }
+  const marked = Object.keys(d.days).sort();
+  const focusPeriods = d.focus && d.days[d.focus] ? d.days[d.focus] : null;
+  const wk = d.focus ? parseDate(d.focus).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }) : "";
   box.innerHTML = `
     <div class="overlay" data-close-av>
       <div class="modal" onclick="event.stopPropagation()">
@@ -2841,27 +2873,38 @@ function renderGabAvailModal() {
           <div class="field">
             <label class="field-label" for="av-pastor">Pastor(a)</label>
             <select id="av-pastor" class="select">${buildGabPastorOptions(d.name)}</select>
-            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Cada pastor(a) tem a sua própria grade de atendimento.</div>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Cada pastor(a) tem a sua própria agenda de atendimento.</div>
           </div>
           <div class="field">
-            <label class="field-label">Dias e horários em que atende</label>
-            <div id="av-rows">${d.windows.map(gabAvailRowHtml).join("") || `<div class="gab-empty">Nenhum dia cadastrado.</div>`}</div>
-            <button type="button" class="gab-add-btn" id="av-add" style="margin-top:8px;">+ Adicionar dia</button>
+            <label class="field-label">1. Marque os dias em que vai atender</label>
+            <div class="av-cal">
+              <div class="av-cal-head">
+                <button type="button" class="gab-icon-btn" id="av-prev" title="Mês anterior">‹</button>
+                <strong style="text-transform:capitalize;">${escapeHtml(monthLabel)}</strong>
+                <button type="button" class="gab-icon-btn" id="av-next" title="Próximo mês">›</button>
+              </div>
+              <div class="av-cal-grid av-cal-wd">${["D", "S", "T", "Q", "Q", "S", "S"].map(x => `<span>${x}</span>`).join("")}</div>
+              <div class="av-cal-grid">${cells}</div>
+            </div>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Toque no dia para marcar. Toque de novo no dia selecionado para desmarcar. ${marked.length ? `<strong>${marked.length} dia(s) marcado(s).</strong>` : ""}</div>
+          </div>
+          <div class="field">
+            <label class="field-label">2. Períodos de atendimento${d.focus ? ` — <span style="text-transform:capitalize; letter-spacing:0;">${escapeHtml(wk)}</span>` : ""}</label>
+            ${focusPeriods ? `
+              <div id="av-periods">${focusPeriods.map(gabPeriodRowHtml).join("") || `<div class="gab-empty">Nenhum período neste dia.</div>`}</div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
+                <button type="button" class="gab-add-btn" data-addper="09:00|12:00">+ Manhã</button>
+                <button type="button" class="gab-add-btn" data-addper="14:00|17:00">+ Tarde</button>
+                <button type="button" class="gab-add-btn" data-addper="19:00|21:00">+ Noite</button>
+                <button type="button" class="gab-add-btn" data-addper="09:00|10:00">+ Outro</button>
+              </div>
+              ${marked.length > 1 ? `<button type="button" class="btn btn-secondary" id="av-copy" style="margin-top:10px; padding:7px 12px; font-size:13px;">Aplicar estes períodos a todos os dias marcados</button>` : ""}
+            ` : `<div class="gab-empty" style="padding:8px 0;">Toque em um dia marcado no calendário para definir os períodos (manhã, tarde, noite).</div>`}
           </div>
           <div class="field">
             <label class="field-label" for="av-interval">Intervalo entre os atendimentos</label>
             <select id="av-interval" class="select">${ivOpts}</select>
             <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Ex.: das 09:00 às 12:00 com 30 minutos gera 09h, 09h30, 10h, 10h30, 11h e 11h30.</div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="av-block-date">Datas sem atendimento (opcional)</label>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-              <input id="av-block-date" class="input" type="date" style="max-width:190px;">
-              <button type="button" class="gab-add-btn" id="av-block-add">Bloquear data</button>
-            </div>
-            <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
-              ${blocked.map(x => `<span class="gab-chip">${gabDateBr(x)}/${parseDate(x).getFullYear()} <button type="button" class="av-unblock" data-d="${x}" title="Remover">✕</button></span>`).join("")}
-            </div>
           </div>
         </div>
         <div class="modal-footer">
@@ -2872,34 +2915,48 @@ function renderGabAvailModal() {
     </div>`;
   box.querySelectorAll("[data-close-av]").forEach(el => el.addEventListener("click", () => { state.gabAvailOpen = null; renderGabAvailModal(); }));
   box.querySelector("#av-pastor").addEventListener("change", (e) => openGabAvail(e.target.value));
-  box.querySelector("#av-add").addEventListener("click", () => {
+  box.querySelector("#av-prev").addEventListener("click", () => { readGabAvailDom(); const t = new Date(d.y, d.m - 1, 1); d.y = t.getFullYear(); d.m = t.getMonth(); renderGabAvailModal(); });
+  box.querySelector("#av-next").addEventListener("click", () => { readGabAvailDom(); const t = new Date(d.y, d.m + 1, 1); d.y = t.getFullYear(); d.m = t.getMonth(); renderGabAvailModal(); });
+  box.querySelectorAll("[data-avd]").forEach(b => b.addEventListener("click", () => {
     readGabAvailDom();
-    const last = d.windows[d.windows.length - 1];
-    d.windows.push(last ? { dow: last.dow, start: last.start, end: last.end } : { dow: 1, start: "09:00", end: "12:00" });
+    const ds = b.dataset.avd;
+    if (!d.days[ds]) {
+      const model = d.focus && d.days[d.focus] ? d.days[d.focus] : [{ start: "09:00", end: "12:00" }];
+      d.days[ds] = model.map(p => ({ ...p })); d.focus = ds;
+    } else if (d.focus !== ds) d.focus = ds;
+    else { delete d.days[ds]; d.focus = null; }
+    renderGabAvailModal();
+  }));
+  box.querySelectorAll("[data-addper]").forEach(b => b.addEventListener("click", () => {
+    readGabAvailDom();
+    const [s, e] = b.dataset.addper.split("|");
+    d.days[d.focus].push({ start: s, end: e });
+    renderGabAvailModal();
+  }));
+  box.querySelectorAll(".per-del").forEach((btn, i) => btn.addEventListener("click", () => {
+    readGabAvailDom(); d.days[d.focus].splice(i, 1); renderGabAvailModal();
+  }));
+  box.querySelector("#av-copy")?.addEventListener("click", () => {
+    readGabAvailDom();
+    const src = d.days[d.focus];
+    Object.keys(d.days).forEach(k => { d.days[k] = src.map(p => ({ ...p })); });
+    showToast("Períodos aplicados a todos os dias marcados", "success");
     renderGabAvailModal();
   });
-  box.querySelectorAll(".av-del").forEach((btn, i) => btn.addEventListener("click", () => {
-    readGabAvailDom(); d.windows.splice(i, 1); renderGabAvailModal();
-  }));
-  box.querySelector("#av-block-add").addEventListener("click", () => {
-    readGabAvailDom();
-    const v = box.querySelector("#av-block-date").value;
-    if (!v) { showToast("Escolha a data a bloquear", "error"); return; }
-    if (!d.blocked.includes(v)) d.blocked.push(v);
-    renderGabAvailModal();
-  });
-  box.querySelectorAll(".av-unblock").forEach(b => b.addEventListener("click", () => {
-    readGabAvailDom(); d.blocked = d.blocked.filter(x => x !== b.dataset.d); renderGabAvailModal();
-  }));
   box.querySelector("#av-save").addEventListener("click", async () => {
     readGabAvailDom();
-    for (const w of d.windows) {
-      if (!w.start || !w.end) { showToast("Preencha o início e o fim de cada dia", "error"); return; }
-      if (gabTimeToMin(w.end) - gabTimeToMin(w.start) < d.interval) { showToast("Cada período precisa caber ao menos um atendimento (fim depois do início)", "error"); return; }
+    const out = {};
+    for (const k of Object.keys(d.days).sort()) {
+      const ps = d.days[k].filter(p => p.start && p.end);
+      if (!ps.length) continue;
+      for (const p of ps) {
+        if (gabTimeToMin(p.end) - gabTimeToMin(p.start) < d.interval) { showToast(`Em ${gabDateBr(k)}: cada período precisa caber ao menos um atendimento (fim depois do início)`, "error"); return; }
+      }
+      const seen = new Set();
+      out[k] = ps.filter(p => { const x = p.start + "|" + p.end; if (seen.has(x)) return false; seen.add(x); return true; });
     }
-    { const seen = new Set(); d.windows = d.windows.filter(w => { const k = w.dow + "|" + w.start + "|" + w.end; if (seen.has(k)) return false; seen.add(k); return true; }); }
     const btn = box.querySelector("#av-save"); btn.disabled = true;
-    const ok = await saveGabAvail({ name: d.name, interval: d.interval, windows: d.windows, blocked: d.blocked.filter(x => x >= today) });
+    const ok = await saveGabAvail({ name: d.name, interval: d.interval, days: out, windows: [], blocked: [] });
     if (ok) { state.gabAvailOpen = null; renderGabAvailModal(); } else btn.disabled = false;
   });
 }
@@ -3258,7 +3315,7 @@ function renderGabListModal() {
           ${g.pastor ? `<div class="gab-sub">${escapeHtml(g.pastor)}</div>` : ""}
         </div>
         ${editable ? `<div class="gab-actions">
-          <button type="button" class="gab-icon-btn" data-gab-msg="${g.id}" title="Enviar confirmação (WhatsApp)">✉</button>
+          <button type="button" class="gab-icon-btn" data-gab-msg="${g.id}" title="Enviar confirmação (WhatsApp)"><svg viewBox="0 0 24 24" width="16" height="16" fill="#25D366" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></button>
         <button type="button" class="gab-icon-btn" data-gab-edit="${g.id}" title="Editar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
           <button type="button" class="gab-icon-btn danger" data-gab-del="${g.id}" title="Remover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
         </div>` : ""}

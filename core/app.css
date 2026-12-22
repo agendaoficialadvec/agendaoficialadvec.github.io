@@ -2245,3 +2245,15 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 .gab-av-sep { color: var(--muted); font-size: 13px; }
 .gab-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--gold-soft); color: var(--navy-deep); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
 .gab-chip button { border: 0; background: transparent; cursor: pointer; color: inherit; font-size: 12px; padding: 0; }
+
+.av-cal { border: 1px solid var(--gold-soft); border-radius: 12px; padding: 10px; background: #fff; max-width: 380px; }
+.av-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--navy-deep); }
+.av-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.av-cal-wd span { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); }
+.av-day { aspect-ratio: 1; border: 1.5px solid transparent; border-radius: 10px; background: var(--paper, #faf6ea); color: var(--navy-deep); font-weight: 600; font-size: 15px; cursor: pointer; }
+.av-day:disabled { opacity: .3; cursor: default; }
+.av-day.on { background: var(--navy); color: #fff; }
+.av-day.focus { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-light); }
+.gab-per-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gab-per-row .input { flex: 1 1 0; min-width: 0; }
+.gab-per-tag { flex: 0 0 52px; font-size: 12px; font-weight: 700; color: var(--navy-deep); }
