@@ -3203,8 +3203,15 @@ function renderGabMsgModal() {
   box.querySelector("#gm-wa").addEventListener("click", async () => {
     let digits = box.querySelector("#gm-phone").value.replace(/\D/g, "");
     if (digits && digits.length <= 11) digits = "55" + digits;
-    const txt = encodeURIComponent(box.querySelector("#gm-text").value);
-    window.open(`https://wa.me/${digits}?text=${txt}`, "_blank", "noopener");
+    const raw = box.querySelector("#gm-text").value;
+    if (gabIsMobile()) {
+      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(raw)}`, "_blank", "noopener");
+    } else {
+      // Computador: o WhatsApp corrompe emojis vindos pelo link; então copia o texto e abre só a conversa
+      const copied = await gabCopyText(raw);
+      showToast(copied ? "Texto copiado — cole na conversa com Ctrl+V" : "Abra a conversa e use “Copiar texto”", copied ? "success" : "error");
+      window.open(digits ? `https://wa.me/${digits}` : "https://web.whatsapp.com/", "_blank", "noopener");
+    }
     // guarda o telefone no gabinete para a próxima vez
     if (g.id && digits && canEditGab()) { try { await updateDoc(doc(fbDb, "gabinetes", g.id), { phone: box.querySelector("#gm-phone").value.trim() }); } catch (_) {} }
   });
