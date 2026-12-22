@@ -2221,7 +2221,7 @@ function renderCalendar() {
         else if ((e.editableFields || []).includes("professor")) line2 = "Professor(a) a definir";
       }
       // O(a) pregador(a) aparece com o ícone de microfone (Palavra); convidados ganham " · ✦ convidado(a)"
-      if (isGuestLine) line2 = `${line2} · ✦ convidado(a)`;
+      if (isGuestLine) line2 = `${line2}\u00A0✦`;   // célula pequena: só a estrela (o "convidado(a)" por extenso fica no detalhe)
       const line2Html = (e.preacher ? partIconSvg("preacher", "pill-ico") : "") + escapeHtml(line2);
 
       // Linha 3 — Lição (só aparece se o tipo de evento tem lição editável)
@@ -2237,7 +2237,7 @@ function renderCalendar() {
       const partsHtml = getParts(e).map(p => {
         const k = partKind(p.kind);
         const g = lookupGuestStatus(p.name);
-        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${partIconSvg(k.id, "pill-ico")}${escapeHtml(p.name)}${g ? " · ✦ convidado(a)" : ""}</span>`;
+        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${partIconSvg(k.id, "pill-ico")}${escapeHtml(p.name)}${g ? "\u00A0✦" : ""}</span>`;
       }).join("");
 
       // Linha 4 — Observações (só aparece no computador, via CSS)
