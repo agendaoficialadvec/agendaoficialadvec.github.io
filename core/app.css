@@ -2228,3 +2228,6 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
   .event-detail-part-body .person-chip { padding: 2px 8px; font-size: 12.5px; }
   .event-detail-part-body .person-chip-suffix { font-size: 0.88em; }
 }
+
+/* Ícones de Palavra (microfone) e Louvor (nota) antes do nome, na célula do calendário */
+.pill-ico { width: 11px; height: 11px; vertical-align: -1.5px; margin-right: 4px; flex: none; }

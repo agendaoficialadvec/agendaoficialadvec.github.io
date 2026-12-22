@@ -1033,6 +1033,16 @@ const PART_KINDS = [
   { id: "preacher", label: "Palavra",         mark: "✝" },
   { id: "other",    label: "Outros",          mark: "•" },
 ];
+// Ícones (linha fina, herdam a cor do texto): microfone = Palavra, nota musical = Louvor, três pontos = Outros
+const PART_ICON_PATHS = {
+  preacher: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/><path d="M8 23h8"/>',
+  singer:   '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  other:    '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+};
+function partIconSvg(kindId, cls) {
+  const k = partKind(kindId);
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${k.label}"><title>${k.label}</title>${PART_ICON_PATHS[kindId] || PART_ICON_PATHS.other}</svg>`;
+}
 function partKind(id) { return PART_KINDS.find(k => k.id === id) || PART_KINDS[2]; }
 function getParts(e) {
   const arr = Array.isArray(e && e.participations) ? e.participations : [];
@@ -2210,9 +2220,9 @@ function renderCalendar() {
         if ((e.editableFields || []).includes("preacher")) line2 = "Pregador(a) a definir";
         else if ((e.editableFields || []).includes("professor")) line2 = "Professor(a) a definir";
       }
-      // O(a) pregador(a) sempre aparece com o rótulo "Palavra:" (assim não se confunde com Louvor etc.)
-      if (e.preacher) line2 = `Palavra: ${line2}`;
-      if (isGuestLine) line2 = `${line2}\u00A0✦`;
+      // O(a) pregador(a) aparece com o ícone de microfone (Palavra); convidados ganham " · ✦ convidado(a)"
+      if (isGuestLine) line2 = `${line2} · ✦ convidado(a)`;
+      const line2Html = (e.preacher ? partIconSvg("preacher", "pill-ico") : "") + escapeHtml(line2);
 
       // Linha 3 — Lição (só aparece se o tipo de evento tem lição editável)
       let line3 = "";
@@ -2227,7 +2237,7 @@ function renderCalendar() {
       const partsHtml = getParts(e).map(p => {
         const k = partKind(p.kind);
         const g = lookupGuestStatus(p.name);
-        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${k.mark} ${escapeHtml(k.label)}: ${escapeHtml(p.name)}${g ? "\u00A0✦" : ""}</span>`;
+        return `<span class="pill-line2 pill-part ${g ? "pill-guest" : ""}">${partIconSvg(k.id, "pill-ico")}${escapeHtml(p.name)}${g ? " · ✦ convidado(a)" : ""}</span>`;
       }).join("");
 
       // Linha 4 — Observações (só aparece no computador, via CSS)
@@ -2238,7 +2248,7 @@ function renderCalendar() {
         : `color: ${m.text}; background: ${m.color}; border-left-color: ${m.color};`;
       return `<div class="event-pill ${isEmpty ? "recurring-empty" : ""} ${isGuestLine ? "guest-line" : ""}" style="${styleStr}" title="${escapeHtml(e.title)}${line2 ? ' — ' + escapeHtml(line2) : ''}${line3 ? ' — ' + escapeHtml(line3) : ''}${isGuestLine ? ' (convidado(a))' : ''}${e.flyer ? ' (com flyer)' : ''}${notesTxt ? '\n' + escapeHtml(notesTxt) : ''}">
         <span class="pill-line1">${e.time ? `<span class="ev-time">${escapeHtml(formatTime(e.time))}</span>` : ""}<span class="pill-title">${escapeHtml(e.title)}</span>${e.flyer ? `<span class="pill-flyer-badge" title="Tem flyer"><svg class="pill-flyer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>` : ""}</span>
-        ${line2 ? `<span class="pill-line2 ${(isGuestLine || e.preacher || getParts(e).length > 0) ? "pill-wrap" : ""}">${escapeHtml(line2)}</span>` : ""}
+        ${line2 ? `<span class="pill-line2 ${(isGuestLine || e.preacher || getParts(e).length > 0) ? "pill-wrap" : ""}">${line2Html}</span>` : ""}
         ${line3 ? `<span class="pill-line3 ${!e.lesson ? 'pill-line3-empty' : ''}">${escapeHtml(line3)}</span>` : ""}
         ${partsHtml}
         ${notesTxt ? `<span class="pill-notes">${escapeHtml(notesTxt)}</span>` : ""}
@@ -3050,7 +3060,7 @@ function bindEventCardHandlers(rootEl) {
 // Para convidados(as) acrescenta o sufixo dourado " · ✦ convidado(a)".
 function personChipHtml(name, isGuest) {
   if (isGuest) {
-    return `<span class="person-chip guest">${escapeHtml(name)} <span class="person-chip-suffix">✦</span></span>`;
+    return `<span class="person-chip guest">${escapeHtml(name)} <span class="person-chip-suffix">· ✦ convidado(a)</span></span>`;
   }
   return `<span class="person-chip">${escapeHtml(name)}</span>`;
 }
@@ -3064,9 +3074,9 @@ function renderEventDetails(e, isEmpty) {
   if (e.isRecurring ? fields.includes("preacher") : (e.preacher || !e.isRecurring)) {
     if (e.preacher) {
       const isGuest = lookupGuestStatus(e.preacher, e.preacherIsGuest);
-      parts.push(`<div class="event-detail">
-        <svg class="icon-sm event-detail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span><strong>Palavra:</strong> ${personChipHtml(e.preacher, isGuest)}</span>
+      parts.push(`<div class="event-detail" title="Palavra">
+        ${partIconSvg("preacher", "icon-sm event-detail-icon")}
+        <span>${personChipHtml(e.preacher, isGuest)}</span>
       </div>`);
     } else if (e.isRecurring && fields.includes("preacher") && askPerson) {
       parts.push(`<div class="event-detail event-detail-empty">
@@ -3107,9 +3117,9 @@ function renderEventDetails(e, isEmpty) {
   // Participações (Cantor(a)/Banda, Outros…)
   for (const p of getParts(e)) {
     const k = partKind(p.kind);
-    parts.push(`<div class="event-detail event-detail-part">
-      <span class="event-detail-icon event-detail-mark">${k.mark}</span>
-      <span class="event-detail-part-body"><strong>${escapeHtml(k.label)}:</strong> ${personChipHtml(p.name, lookupGuestStatus(p.name))}</span>
+    parts.push(`<div class="event-detail event-detail-part" title="${escapeHtml(k.label)}">
+      ${partIconSvg(k.id, "icon-sm event-detail-icon")}
+      <span class="event-detail-part-body">${personChipHtml(p.name, lookupGuestStatus(p.name))}</span>
     </div>`);
   }
   // Local
@@ -4774,7 +4784,7 @@ function buildPeopleOptions(currentValue) {
 
   state.people.forEach(p => {
     const sel = masterKey(p.name) === masterKey(current) ? "selected" : "";
-    const tag = p.isGuest ? " ✦" : "";
+    const tag = p.isGuest ? " ✦ convidado(a)" : "";
     opts.push(`<option value="${escapeHtml(p.name)}" ${sel}>${escapeHtml(p.name)}${tag}</option>`);
   });
 
@@ -5523,7 +5533,7 @@ function buildWeeklyProgramHtml() {
       const who = ev.preacher || ev.professor || "";
       const main = parts.join(" | ");
       const guestTag = isPersonGuest(who)
-        ? ` <span class="guest-tag">✦</span>`
+        ? ` <span class="guest-tag">✦ convidado(a)</span>`
         : "";
       const extra = partsPrintText(ev);
       return `<li>${escapeHtml(main)}${who ? ` <strong>— ${escapeHtml(who)}</strong>${guestTag}` : ""}${extra ? ` <em>(${escapeHtml(extra)})</em>` : ""}</li>`;
