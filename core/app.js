@@ -501,6 +501,8 @@ function isSantaCeiaSunday(date) {
 // ════════════════════════════════════════════════════════════════════════════
 const state = {
   manualEvents: [],            // eventos cadastrados livremente
+  gabAvail: null,              // disponibilidade dos pastores (doc privado gabinetes/_disponibilidade)
+  gabAvailOpen: null, gabShareOpen: null,
   gabinetes: [],               // agendamentos de gabinete pastoral (coleção privada "gabinetes"; só quem tem permissão recebe)
   leadersOpen: false,          // modal de edição dos dirigentes (clicando em "Pastor Dirigente", só admin)
   gabListOpen: false,          // tela "Gabinetes" (lista de agendamentos) aberta?
@@ -590,6 +592,7 @@ onAuthStateChanged(fbAuth, async (user) => {
     firestoreUnsubscribers = [];
     state.manualEvents = [];
     state.gabinetes = [];
+    state.gabAvail = null; state.gabAvailOpen = null; state.gabShareOpen = null;
     state.gabListOpen = false;
     state.leadersOpen = false;
     state.editingGab = null;
@@ -854,7 +857,9 @@ function initFirestoreListeners() {
   if (canViewGab()) {
     firestoreUnsubscribers.push(
       onSnapshot(collection(fbDb, "gabinetes"), (snap) => {
-        state.gabinetes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        state.gabAvail = all.find(d => d.id === "_disponibilidade") || null;
+        state.gabinetes = all.filter(d => !String(d.id).startsWith("_"));
         render();
       }, (err) => {
         console.error("Erro no listener gabinetes:", err);
@@ -2615,6 +2620,8 @@ function getGabForDate(dateStr) {
 
 async function saveGab(id, data) {
   if (!canEditGab()) { showToast("Sem permissão", "error"); return false; }
+  const conflict = gabConflict(data.pastor, data.date, data.time, id);
+  if (conflict) { showToast(gabConflictMsg(conflict, data.pastor), "error"); return false; }
   try {
     if (id) {
       await updateDoc(doc(fbDb, "gabinetes", id), { ...data, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
@@ -2689,6 +2696,342 @@ function bindGabHandlers(rootEl) {
       if (!confirm(`Remover o gabinete de "${g.person || "sem nome"}" (${g.time ? formatTime(g.time) : "sem horário"})?`)) return;
       await deleteGab(g.id);
     });
+  });
+}
+
+// ═════════════════════════════════════════════════════════════════
+// GABINETES — disponibilidade do(a) pastor(a), trava de conflito e envio de horários (texto + imagem)
+// Disponibilidade fica no doc privado "gabinetes/_disponibilidade" (mesmas permissões dos gabinetes).
+// ═════════════════════════════════════════════════════════════════
+const GAB_DOWS = [
+  { n: 1, label: "Segunda-feira" }, { n: 2, label: "Terça-feira" }, { n: 3, label: "Quarta-feira" },
+  { n: 4, label: "Quinta-feira" }, { n: 5, label: "Sexta-feira" }, { n: 6, label: "Sábado" }, { n: 0, label: "Domingo" },
+];
+const GAB_INTERVALS = [10, 15, 20, 30, 40, 45, 50, 60, 90];
+
+function gabBox(id) {
+  let b = document.getElementById(id);
+  if (!b) { b = document.createElement("div"); b.id = id; document.body.appendChild(b); }
+  return b;
+}
+function gabLeader() { return (getSiteConfig().leaderName || "").trim(); }
+function gabTimeToMin(t) { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); }
+function gabMinToTime(n) { return String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0"); }
+function gabDateBr(dateStr) { const d = parseDate(dateStr); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`; }
+function gabWeekdayShort(dateStr) {
+  const s = parseDate(dateStr).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function gabAvailFor(name) {
+  const k = masterKey(name || gabLeader());
+  return ((state.gabAvail && state.gabAvail.pastors) || []).find(p => masterKey(p.name) === k) || null;
+}
+// Horários da grade do(a) pastor(a) naquele dia (sem descontar os já agendados)
+function gabSlotsFor(pastor, dateStr) {
+  const a = gabAvailFor(pastor);
+  if (!a || !dateStr) return [];
+  if ((a.blocked || []).includes(dateStr)) return [];
+  const dow = parseDate(dateStr).getDay();
+  const step = Math.max(5, Number(a.interval) || 30);
+  const out = [];
+  (a.windows || []).filter(w => Number(w.dow) === dow).forEach(w => {
+    for (let t = gabTimeToMin(w.start); t + step <= gabTimeToMin(w.end); t += step) out.push(gabMinToTime(t));
+  });
+  return [...new Set(out)].sort();
+}
+// Trava: mesmo(a) pastor(a), mesmo dia, horários que se sobrepõem (dentro do intervalo configurado; sem grade = mesmo minuto)
+function gabConflict(pastor, dateStr, time, excludeId) {
+  if (!dateStr || !time) return null;
+  const a = gabAvailFor(pastor);
+  const step = a ? Math.max(5, Number(a.interval) || 30) : 1;
+  const k = masterKey(pastor || gabLeader());
+  const t = gabTimeToMin(time);
+  return state.gabinetes.find(g => g.id !== excludeId && g.date === dateStr && g.time
+    && masterKey(g.pastor || gabLeader()) === k && Math.abs(gabTimeToMin(g.time) - t) < step) || null;
+}
+function gabFreeSlots(pastor, dateStr, excludeId) {
+  let slots = gabSlotsFor(pastor, dateStr).filter(t => !gabConflict(pastor, dateStr, t, excludeId));
+  if (dateStr === formatDate(new Date())) {
+    const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
+    slots = slots.filter(t => gabTimeToMin(t) > nowMin);
+  }
+  return slots;
+}
+function gabConflictMsg(c, pastor) {
+  return `Conflito: ${pastor || gabLeader() || "o(a) pastor(a)"} já tem atendimento em ${gabDateBr(c.date)} às ${formatTime(c.time)}${c.person ? " (" + c.person + ")" : ""}.`;
+}
+
+async function saveGabAvail(entry) {
+  if (!canEditGab()) { showToast("Sem permissão", "error"); return false; }
+  const k = masterKey(entry.name);
+  const others = ((state.gabAvail && state.gabAvail.pastors) || []).filter(p => masterKey(p.name) !== k);
+  const pastors = entry.windows.length ? [...others, entry] : others;
+  try {
+    await setDoc(doc(fbDb, "gabinetes", "_disponibilidade"), { pastors, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
+    state.gabAvail = { pastors };
+    showToast(entry.windows.length ? "Horários de atendimento salvos" : "Horários removidos", "success");
+    return true;
+  } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
+}
+
+// ── Modal: cadastro de dias e horários de atendimento ──
+function gabAvailRowHtml(w) {
+  const opts = GAB_DOWS.map(d => `<option value="${d.n}" ${Number(w.dow) === d.n ? "selected" : ""}>${d.label}</option>`).join("");
+  return `<div class="gab-av-row">
+    <select class="select av-dow">${opts}</select>
+    <input class="input av-start" type="time" value="${escapeHtml(w.start)}" aria-label="Início">
+    <span class="gab-av-sep">às</span>
+    <input class="input av-end" type="time" value="${escapeHtml(w.end)}" aria-label="Fim">
+    <button type="button" class="gab-icon-btn danger av-del" title="Remover">✕</button>
+  </div>`;
+}
+function readGabAvailDom() {
+  const d = state.gabAvailOpen; if (!d) return;
+  const root = document.getElementById("gab-avail-container"); if (!root) return;
+  const iv = root.querySelector("#av-interval"); if (iv) d.interval = Number(iv.value) || 30;
+  d.windows = [...root.querySelectorAll(".gab-av-row")].map(r => ({
+    dow: Number(r.querySelector(".av-dow").value), start: r.querySelector(".av-start").value, end: r.querySelector(".av-end").value,
+  }));
+}
+function openGabAvail(pastorName) {
+  const name = pastorName || gabLeader();
+  const a = gabAvailFor(name);
+  state.gabAvailOpen = {
+    name,
+    interval: a ? Number(a.interval) || 30 : 30,
+    windows: a ? (a.windows || []).map(w => ({ ...w })) : [{ dow: 1, start: "09:00", end: "12:00" }],
+    blocked: a ? [...(a.blocked || [])] : [],
+  };
+  renderGabAvailModal();
+}
+function renderGabAvailModal() {
+  const box = gabBox("gab-avail-container");
+  const d = state.gabAvailOpen;
+  if (!d || !canEditGab()) { box.innerHTML = ""; return; }
+  const today = formatDate(new Date());
+  const blocked = d.blocked.filter(x => x >= today).sort();
+  const ivOpts = GAB_INTERVALS.map(n => `<option value="${n}" ${n === d.interval ? "selected" : ""}>${n} minutos</option>`).join("");
+  box.innerHTML = `
+    <div class="overlay" data-close-av>
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <div class="modal-title-block">
+            <div class="modal-eyebrow">Gabinete pastoral</div>
+            <div class="modal-title">Horários de atendimento</div>
+          </div>
+          <button class="modal-close" data-close-av><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label class="field-label" for="av-pastor">Pastor(a)</label>
+            <select id="av-pastor" class="select">${buildGabPastorOptions(d.name)}</select>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Cada pastor(a) tem a sua própria grade de atendimento.</div>
+          </div>
+          <div class="field">
+            <label class="field-label">Dias e horários em que atende</label>
+            <div id="av-rows">${d.windows.map(gabAvailRowHtml).join("") || `<div class="gab-empty">Nenhum dia cadastrado.</div>`}</div>
+            <button type="button" class="gab-add-btn" id="av-add" style="margin-top:8px;">+ Adicionar dia</button>
+          </div>
+          <div class="field">
+            <label class="field-label" for="av-interval">Intervalo entre os atendimentos</label>
+            <select id="av-interval" class="select">${ivOpts}</select>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Ex.: das 09:00 às 12:00 com 30 minutos gera 09h, 09h30, 10h, 10h30, 11h e 11h30.</div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="av-block-date">Datas sem atendimento (opcional)</label>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input id="av-block-date" class="input" type="date" style="max-width:190px;">
+              <button type="button" class="gab-add-btn" id="av-block-add">Bloquear data</button>
+            </div>
+            <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+              ${blocked.map(x => `<span class="gab-chip">${gabDateBr(x)}/${parseDate(x).getFullYear()} <button type="button" class="av-unblock" data-d="${x}" title="Remover">✕</button></span>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close-av>Cancelar</button>
+          <button id="av-save" class="btn btn-primary">Salvar horários</button>
+        </div>
+      </div>
+    </div>`;
+  box.querySelectorAll("[data-close-av]").forEach(el => el.addEventListener("click", () => { state.gabAvailOpen = null; renderGabAvailModal(); }));
+  box.querySelector("#av-pastor").addEventListener("change", (e) => openGabAvail(e.target.value));
+  box.querySelector("#av-add").addEventListener("click", () => {
+    readGabAvailDom();
+    const last = d.windows[d.windows.length - 1];
+    d.windows.push(last ? { dow: last.dow, start: last.start, end: last.end } : { dow: 1, start: "09:00", end: "12:00" });
+    renderGabAvailModal();
+  });
+  box.querySelectorAll(".av-del").forEach((btn, i) => btn.addEventListener("click", () => {
+    readGabAvailDom(); d.windows.splice(i, 1); renderGabAvailModal();
+  }));
+  box.querySelector("#av-block-add").addEventListener("click", () => {
+    readGabAvailDom();
+    const v = box.querySelector("#av-block-date").value;
+    if (!v) { showToast("Escolha a data a bloquear", "error"); return; }
+    if (!d.blocked.includes(v)) d.blocked.push(v);
+    renderGabAvailModal();
+  });
+  box.querySelectorAll(".av-unblock").forEach(b => b.addEventListener("click", () => {
+    readGabAvailDom(); d.blocked = d.blocked.filter(x => x !== b.dataset.d); renderGabAvailModal();
+  }));
+  box.querySelector("#av-save").addEventListener("click", async () => {
+    readGabAvailDom();
+    for (const w of d.windows) {
+      if (!w.start || !w.end) { showToast("Preencha o início e o fim de cada dia", "error"); return; }
+      if (gabTimeToMin(w.end) - gabTimeToMin(w.start) < d.interval) { showToast("Cada período precisa caber ao menos um atendimento (fim depois do início)", "error"); return; }
+    }
+    { const seen = new Set(); d.windows = d.windows.filter(w => { const k = w.dow + "|" + w.start + "|" + w.end; if (seen.has(k)) return false; seen.add(k); return true; }); }
+    const btn = box.querySelector("#av-save"); btn.disabled = true;
+    const ok = await saveGabAvail({ name: d.name, interval: d.interval, windows: d.windows, blocked: d.blocked.filter(x => x >= today) });
+    if (ok) { state.gabAvailOpen = null; renderGabAvailModal(); } else btn.disabled = false;
+  });
+}
+
+// ── Modal: enviar horários disponíveis (texto + imagem) ──
+function gabShareData(pastor, days) {
+  const out = [];
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(start); dt.setDate(start.getDate() + i);
+    const ds = formatDate(dt);
+    const slots = gabFreeSlots(pastor, ds);
+    if (slots.length) out.push({ date: ds, slots });
+  }
+  return out;
+}
+function gabShareText(pastor, data) {
+  const who = pastor || gabLeader();
+  const lines = [`*Gabinete Pastoral — ${who}*`, `${CFG.churchName}`, "", "Horários disponíveis para atendimento:", ""];
+  data.forEach(d => {
+    lines.push(`*${gabWeekdayShort(d.date)}, ${gabDateBr(d.date)}*`);
+    lines.push(d.slots.map(formatTime).join(" · "));
+    lines.push("");
+  });
+  lines.push("Para agendar, responda com o dia e o horário escolhido. 🙏");
+  return lines.join("\n");
+}
+function gabShareCanvas(pastor, data) {
+  const W = 1080, PAD = 56, LABEL_W = 230, CHIP_W = 150, CHIP_H = 56, GAP = 14;
+  const cols = Math.max(1, Math.floor((W - PAD * 2 - LABEL_W + GAP) / (CHIP_W + GAP)));
+  const rowH = (n) => Math.max(Math.ceil(n / cols) * (CHIP_H + GAP) + 26, 124);
+  const HEAD = 270, FOOT = 130;
+  const H = HEAD + data.reduce((s, d) => s + rowH(d.slots.length), 0) + FOOT;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const NAVY = "#0B3A5B", NAVY2 = "#11507F", GOLD = "#C9A14A", GOLDL = "#E5C97D", PAPER = "#FBF7EC";
+  const font = (w, s) => `${w} ${s}px "Helvetica Neue", Arial, sans-serif`;
+  x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+  const g = x.createLinearGradient(0, 0, W, HEAD); g.addColorStop(0, NAVY); g.addColorStop(1, NAVY2);
+  x.fillStyle = g; x.fillRect(0, 0, W, HEAD);
+  x.fillStyle = GOLD; x.fillRect(0, HEAD, W, 8);
+  x.textAlign = "center"; x.textBaseline = "alphabetic";
+  x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText(String(CFG.churchName).toUpperCase(), W / 2, 70);
+  x.fillStyle = "#fff"; x.font = font("700", 62); x.fillText("Gabinete Pastoral", W / 2, 150);
+  x.fillStyle = "#fff"; x.font = font("500", 36);
+  let who = pastor || gabLeader(); while (x.measureText(who).width > W - PAD * 2 && who.length > 4) who = who.slice(0, -2);
+  x.fillText(who, W / 2, 205);
+  x.fillStyle = GOLDL; x.font = font("600", 26); x.fillText("HORÁRIOS DISPONÍVEIS PARA ATENDIMENTO", W / 2, 248);
+  let y = HEAD + 8 + 18;
+  data.forEach((d, idx) => {
+    const h = rowH(d.slots.length);
+    if (idx > 0) { x.fillStyle = "#E7DCB8"; x.fillRect(PAD, y - 12, W - PAD * 2, 2); }
+    x.textAlign = "left"; x.fillStyle = NAVY; x.font = font("700", 38);
+    x.fillText(gabWeekdayShort(d.date), PAD, y + 50);
+    x.fillStyle = "#7a6a35"; x.font = font("500", 32); x.fillText(gabDateBr(d.date), PAD, y + 92);
+    d.slots.forEach((t, i) => {
+      const cx = PAD + LABEL_W + (i % cols) * (CHIP_W + GAP);
+      const cy = y + 14 + Math.floor(i / cols) * (CHIP_H + GAP);
+      x.fillStyle = "#fff"; x.strokeStyle = GOLD; x.lineWidth = 3;
+      x.beginPath(); x.roundRect ? x.roundRect(cx, cy, CHIP_W, CHIP_H, 28) : x.rect(cx, cy, CHIP_W, CHIP_H); x.fill(); x.stroke();
+      x.fillStyle = NAVY; x.font = font("700", 30); x.textAlign = "center"; x.fillText(formatTime(t), cx + CHIP_W / 2, cy + 39);
+    });
+    y += h;
+  });
+  x.textAlign = "center"; x.fillStyle = NAVY; x.font = font("600", 30);
+  x.fillText("Para agendar, responda com o dia e o horário escolhido.", W / 2, H - 62);
+  return c;
+}
+function gabCanvasBlob(c) { return new Promise(res => c.toBlob(res, "image/png")); }
+async function gabCopyText(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; }
+  catch (_) {
+    const ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (_) {} ta.remove(); return ok;
+  }
+}
+
+function openGabShare() {
+  state.gabShareOpen = { pastor: gabLeader(), days: 14 };
+  renderGabShareModal();
+}
+function renderGabShareModal() {
+  const box = gabBox("gab-share-container");
+  const s = state.gabShareOpen;
+  if (!s || !canEditGab()) { box.innerHTML = ""; return; }
+  const hasAvail = !!gabAvailFor(s.pastor);
+  const data = hasAvail ? gabShareData(s.pastor, s.days) : [];
+  const text = data.length ? gabShareText(s.pastor, data) : "";
+  const dayOpts = [7, 14, 21, 30].map(n => `<option value="${n}" ${n === s.days ? "selected" : ""}>Próximos ${n} dias</option>`).join("");
+  const canShare = !!(navigator.share);
+  box.innerHTML = `
+    <div class="overlay" data-close-sh>
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <div class="modal-title-block">
+            <div class="modal-eyebrow">Gabinete pastoral</div>
+            <div class="modal-title">Enviar horários disponíveis</div>
+          </div>
+          <button class="modal-close" data-close-sh><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        </div>
+        <div class="modal-body">
+          <div class="field-row">
+            <div class="field"><label class="field-label" for="sh-pastor">Pastor(a)</label>
+              <select id="sh-pastor" class="select">${buildGabPastorOptions(s.pastor)}</select></div>
+            <div class="field"><label class="field-label" for="sh-days">Período</label>
+              <select id="sh-days" class="select">${dayOpts}</select></div>
+          </div>
+          ${!hasAvail ? `<div class="gab-empty" style="padding:10px 0;">Este(a) pastor(a) ainda não tem dias e horários cadastrados. Use o botão “Horários de atendimento”.</div>`
+            : !data.length ? `<div class="gab-empty" style="padding:10px 0;">Não há horários livres neste período.</div>`
+            : `<div style="text-align:center; margin: 6px 0 12px;"><canvas id="sh-canvas" style="max-width:100%; height:auto; border:1px solid var(--line, #ddd); border-radius:10px;"></canvas></div>
+               <div class="field"><label class="field-label" for="sh-text">Texto para o WhatsApp</label>
+               <textarea id="sh-text" class="textarea" rows="9">${escapeHtml(text)}</textarea></div>`}
+        </div>
+        ${data.length ? `<div class="modal-footer" style="flex-wrap:wrap; gap:8px;">
+          <button class="btn btn-secondary" id="sh-copy-text">Copiar texto</button>
+          <button class="btn btn-secondary" id="sh-copy-img">Copiar imagem</button>
+          <button class="btn btn-secondary" id="sh-download">Baixar imagem</button>
+          ${canShare ? `<button class="btn btn-primary" id="sh-share">Compartilhar (imagem + texto)</button>` : ""}
+        </div>` : ""}
+      </div>
+    </div>`;
+  box.querySelectorAll("[data-close-sh]").forEach(el => el.addEventListener("click", () => { state.gabShareOpen = null; renderGabShareModal(); }));
+  box.querySelector("#sh-pastor").addEventListener("change", (e) => { s.pastor = e.target.value; renderGabShareModal(); });
+  box.querySelector("#sh-days").addEventListener("change", (e) => { s.days = Number(e.target.value); renderGabShareModal(); });
+  if (!data.length) return;
+  const cv = gabShareCanvas(s.pastor, data);
+  const shown = box.querySelector("#sh-canvas");
+  shown.width = cv.width; shown.height = cv.height; shown.getContext("2d").drawImage(cv, 0, 0);
+  shown.style.width = "100%"; shown.style.maxWidth = "420px";
+  const curText = () => box.querySelector("#sh-text").value;
+  const fname = `horarios-gabinete-${formatDate(new Date())}.png`;
+  box.querySelector("#sh-copy-text").addEventListener("click", async () => showToast((await gabCopyText(curText())) ? "Texto copiado" : "Não foi possível copiar", "success"));
+  box.querySelector("#sh-copy-img").addEventListener("click", async () => {
+    try { const b = await gabCanvasBlob(cv); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); showToast("Imagem copiada — cole no WhatsApp", "success"); }
+    catch (_) { showToast("Este navegador não copia imagem. Use “Baixar imagem”.", "error"); }
+  });
+  box.querySelector("#sh-download").addEventListener("click", async () => {
+    const b = await gabCanvasBlob(cv); const url = URL.createObjectURL(b);
+    const a = document.createElement("a"); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  });
+  box.querySelector("#sh-share")?.addEventListener("click", async () => {
+    try {
+      const b = await gabCanvasBlob(cv); const file = new File([b], fname, { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text: curText() });
+      else await navigator.share({ text: curText() });
+    } catch (err) { if (err && err.name !== "AbortError") showToast("Não foi possível compartilhar", "error"); }
   });
 }
 
@@ -2822,6 +3165,10 @@ function renderGabListModal() {
             </div>
             ${editable ? `<button type="button" class="gab-add-btn" data-gab-add="${today}">+ Agendar</button>` : ""}
           </div>
+          ${editable ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin: 0 0 10px;">
+            <button type="button" class="btn btn-secondary" data-gab-avail style="padding:7px 12px; font-size:13px;">Horários de atendimento</button>
+            <button type="button" class="btn btn-secondary" data-gab-share style="padding:7px 12px; font-size:13px;">Enviar horários (WhatsApp)</button>
+          </div>` : ""}
           ${list.length ? rows : `<div class="gab-empty" style="padding: 14px 0;">${tab === "past" ? "Nenhum gabinete anterior." : "Nenhum gabinete agendado."}</div>`}
         </div>
       </div>
@@ -2832,6 +3179,8 @@ function renderGabListModal() {
   box.querySelectorAll("[data-gab-tab]").forEach((el) => {
     el.addEventListener("click", () => { state.gabListTab = el.dataset.gabTab; renderGabListModal(); });
   });
+  box.querySelector("[data-gab-avail]")?.addEventListener("click", () => openGabAvail(gabLeader()));
+  box.querySelector("[data-gab-share]")?.addEventListener("click", () => openGabShare());
   bindGabHandlers(box);
 }
 
@@ -2866,6 +3215,7 @@ function renderGabModal() {
               <input id="gab-time" class="input" type="time" value="${escapeHtml(g.time)}">
             </div>
           </div>
+          <div id="gab-slots" class="field" style="margin-top:-4px;"></div>
           <div class="field">
             <label class="field-label" for="gab-person">Pessoa / família atendida</label>
             <input id="gab-person" class="input" type="text" value="${escapeHtml(g.person)}" placeholder="Nome de quem será atendido" autocomplete="off">
@@ -2912,6 +3262,24 @@ function renderGabModal() {
       if (state.selectedDay) renderDayModal();
     } else if (btn) btn.disabled = false;
   });
+  const refreshSlots = () => {
+    const holder = $("#gab-slots"); if (!holder) return;
+    const date = $("#gab-date").value, pastor = $("#gab-pastor").value.trim(), time = $("#gab-time").value;
+    const excl = g.mode === "edit" ? g.id : null;
+    let html = "";
+    if (date && gabAvailFor(pastor)) {
+      const free = gabFreeSlots(pastor, date, excl);
+      html = free.length
+        ? `<div class="field-hint" style="color:var(--muted); font-size:12px; margin-bottom:6px;">Horários livres neste dia:</div><div style="display:flex; flex-wrap:wrap; gap:6px;">${free.map(t => `<button type="button" class="gab-slot-btn ${t === time ? "on" : ""}" data-slot="${t}">${formatTime(t)}</button>`).join("")}</div>`
+        : `<div class="field-hint" style="color:var(--muted); font-size:12px;">${gabSlotsFor(pastor, date).length ? "Todos os horários deste dia já estão ocupados." : "Sem atendimento cadastrado neste dia para este(a) pastor(a)."} Você ainda pode digitar um horário.</div>`;
+    }
+    const c = date && time ? gabConflict(pastor, date, time, excl) : null;
+    if (c) html += `<div style="color:#b3261e; font-size:13px; margin-top:8px; font-weight:600;">${escapeHtml(gabConflictMsg(c, pastor))}</div>`;
+    holder.innerHTML = html;
+    holder.querySelectorAll("[data-slot]").forEach(b => b.addEventListener("click", () => { $("#gab-time").value = b.dataset.slot; refreshSlots(); }));
+  };
+  ["#gab-date", "#gab-time", "#gab-pastor"].forEach(sel => { $(sel)?.addEventListener("input", refreshSlots); $(sel)?.addEventListener("change", refreshSlots); });
+  refreshSlots();
   setTimeout(() => $("#gab-time")?.focus(), 30);
 }
 
@@ -6079,6 +6447,8 @@ attachEnterNavigation($("#search-location"));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (state.editingGab) { state.editingGab = null; renderGabModal(); }
+    else if (state.gabAvailOpen) { state.gabAvailOpen = null; renderGabAvailModal(); }
+    else if (state.gabShareOpen) { state.gabShareOpen = null; renderGabShareModal(); }
     else if (state.leadersOpen) { state.leadersOpen = false; renderLeadersModal(); }
     else if (state.gabListOpen) { state.gabListOpen = false; renderGabListModal(); }
     else if (state.editingEvent) { state.editingEvent = null; renderEventModal(); }

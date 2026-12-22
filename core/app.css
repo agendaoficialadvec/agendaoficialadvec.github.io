@@ -2231,3 +2231,17 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 
 /* Ícones de Palavra (microfone) e Louvor (nota) antes do nome, na célula do calendário */
 .pill-ico { width: 11px; height: 11px; vertical-align: -1.5px; margin-right: 4px; flex: none; }
+
+/* Gabinetes: horários livres, grade de atendimento */
+.gab-slot-btn { border: 1.5px solid var(--gold); background: #fff; color: var(--navy-deep); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.gab-slot-btn:hover { background: var(--gold-soft); }
+.gab-slot-btn.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.gab-av-row { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) 40px; gap: 8px; align-items: center; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed var(--gold-soft); }
+.gab-av-row .av-dow { grid-column: 1 / 4; grid-row: 1; }
+.gab-av-row .av-del { grid-column: 4; grid-row: 1; }
+.gab-av-row .av-start { grid-column: 1; grid-row: 2; width: 100%; }
+.gab-av-row .gab-av-sep { grid-column: 2; grid-row: 2; }
+.gab-av-row .av-end { grid-column: 3; grid-row: 2; width: 100%; }
+.gab-av-sep { color: var(--muted); font-size: 13px; }
+.gab-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--gold-soft); color: var(--navy-deep); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+.gab-chip button { border: 0; background: transparent; cursor: pointer; color: inherit; font-size: 12px; padding: 0; }
