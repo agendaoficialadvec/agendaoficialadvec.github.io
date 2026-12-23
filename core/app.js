@@ -3232,20 +3232,17 @@ function renderGabMsgModal() {
           <button class="modal-close" data-close-gm><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
         <div class="modal-body">
-          <div class="field"><label class="field-label" for="gm-phone">WhatsApp de ${escapeHtml(g.person || "quem será atendido")} (opcional)</label>
-            <input id="gm-phone" class="input" type="tel" inputmode="tel" value="${escapeHtml(g.phone || "")}" placeholder="(61) 99999-9999"></div>
           <div class="field"><label class="field-label" for="gm-text">Mensagem</label>
             <textarea id="gm-text" class="textarea" rows="10">${escapeHtml(gabConfirmText(g))}</textarea></div>
           <div class="field"><label class="field-label">Arte (no lugar do texto)</label>
             <div style="text-align:center;"><canvas id="gm-canvas" style="width:100%; max-width:360px; height:auto; border:1px solid var(--line, #ddd); border-radius:10px;"></canvas></div></div>
         </div>
         <div class="modal-footer" style="flex-wrap:wrap; gap:8px;">
-          <button class="btn btn-secondary" data-close-gm>Agora não</button>
           <button class="btn btn-secondary" id="gm-copy-img">Copiar imagem</button>
           <button class="btn btn-secondary" id="gm-download">Baixar imagem</button>
           ${navigator.share ? `<button class="btn btn-secondary" id="gm-share">${gabIsMobile() ? "Compartilhar (imagem + texto)" : "Compartilhar imagem"}</button>` : ""}
           <button class="btn btn-secondary" id="gm-copy">Copiar texto</button>
-          <button class="btn btn-primary" id="gm-wa">Abrir WhatsApp</button>
+          <button class="btn btn-secondary" data-close-gm>Cancelar</button>
         </div>
       </div>
     </div>`;
@@ -3272,21 +3269,6 @@ function renderGabMsgModal() {
     } catch (err) { if (err && err.name !== "AbortError") showToast("Não foi possível compartilhar", "error"); }
   });
   box.querySelector("#gm-copy").addEventListener("click", async () => showToast((await gabCopyText(box.querySelector("#gm-text").value)) ? "Texto copiado" : "Não foi possível copiar", "success"));
-  box.querySelector("#gm-wa").addEventListener("click", async () => {
-    let digits = box.querySelector("#gm-phone").value.replace(/\D/g, "");
-    if (digits && digits.length <= 11) digits = "55" + digits;
-    const raw = box.querySelector("#gm-text").value;
-    if (gabIsMobile()) {
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(raw)}`, "_blank", "noopener");
-    } else {
-      // Computador: o WhatsApp corrompe emojis vindos pelo link; então copia o texto e abre só a conversa
-      const copied = await gabCopyText(raw);
-      showToast(copied ? "Texto copiado — cole na conversa com Ctrl+V" : "Abra a conversa e use “Copiar texto”", copied ? "success" : "error");
-      window.open(digits ? `https://wa.me/${digits}` : "https://web.whatsapp.com/", "_blank", "noopener");
-    }
-    // guarda o telefone no gabinete para a próxima vez
-    if (g.id && digits && canEditGab()) { try { await updateDoc(doc(fbDb, "gabinetes", g.id), { phone: box.querySelector("#gm-phone").value.trim() }); } catch (_) {} }
-  });
 }
 
 // Pastor(a) responsável: por padrão o pastor dirigente; alternativas = pastores(as) cadastrados(as)
