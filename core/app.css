@@ -2257,3 +2257,18 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 .gab-per-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .gab-per-row .input { flex: 1 1 0; min-width: 0; }
 .gab-per-tag { flex: 0 0 52px; font-size: 12px; font-weight: 700; color: var(--navy-deep); }
+
+/* Botão Gabinetes da barra de ferramentas */
+#gab-list-btn {
+  background: linear-gradient(135deg, var(--navy-deep), var(--navy));
+  color: #fff;
+  border: 1px solid var(--gold);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(11,58,91,.25);
+}
+#gab-list-btn .ico { color: var(--gold-light); width: 18px; height: 18px; }
+#gab-list-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--navy), var(--navy-deep));
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(11,58,91,.35);
+}

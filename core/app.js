@@ -2110,6 +2110,7 @@ function render() {
   renderSettingsModal();
   $("#gab-list-btn")?.classList.toggle("hidden", !canViewGab());
   ensurePeopleViewBtn();
+  { const pv = document.getElementById("people-view-btn"); if (pv) pv.classList.toggle("hidden", state.auth.userDoc?.role !== "viewer" || !state.auth.userDoc?.approved); }
   const leadEl = $(".leadership");
   if (leadEl) { leadEl.classList.toggle("editable", isAdminUser()); leadEl.title = isAdminUser() ? "Editar dirigentes" : ""; }
   renderGabListModal();
@@ -6611,12 +6612,12 @@ $("#gab-list-btn")?.addEventListener("click", () => {
 // ── Participantes (consulta): lista somente leitura com foto e download, para todos os usuários ──
 function ensurePeopleViewBtn() {
   if (document.getElementById("people-view-btn")) return;
-  const anchor = document.getElementById("gab-list-btn");
+  const anchor = document.getElementById("filter-btn");
   if (!anchor) return;
   const b = document.createElement("button");
   b.id = "people-view-btn"; b.className = "btn btn-light"; b.title = "Participantes (consulta e fotos)"; b.setAttribute("aria-label", "Participantes");
   b.innerHTML = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Participantes</span>`;
-  anchor.insertAdjacentElement("afterend", b);
+  anchor.insertAdjacentElement("beforebegin", b);
   b.addEventListener("click", () => { state.peopleViewOpen = true; state.peopleViewQ = ""; renderPeopleViewModal(); });
 }
 function peopleViewListHtml() {
