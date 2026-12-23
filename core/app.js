@@ -502,7 +502,7 @@ function isSantaCeiaSunday(date) {
 const state = {
   manualEvents: [],            // eventos cadastrados livremente
   gabAvail: null,              // disponibilidade dos pastores (doc privado gabinetes/_disponibilidade)
-  gabAvailOpen: null, gabShareOpen: null, gabMsgOpen: null,
+  gabAvailOpen: null, gabShareOpen: null, gabMsgOpen: null, peopleViewOpen: false, peopleViewQ: "",
   gabinetes: [],               // agendamentos de gabinete pastoral (coleção privada "gabinetes"; só quem tem permissão recebe)
   leadersOpen: false,          // modal de edição dos dirigentes (clicando em "Pastor Dirigente", só admin)
   gabListOpen: false,          // tela "Gabinetes" (lista de agendamentos) aberta?
@@ -2109,6 +2109,7 @@ function render() {
   renderPeopleDatalist();
   renderSettingsModal();
   $("#gab-list-btn")?.classList.toggle("hidden", !canViewGab());
+  ensurePeopleViewBtn();
   const leadEl = $(".leadership");
   if (leadEl) { leadEl.classList.toggle("editable", isAdminUser()); leadEl.title = isAdminUser() ? "Editar dirigentes" : ""; }
   renderGabListModal();
@@ -3062,7 +3063,7 @@ function renderGabShareModal() {
   const dayRows = shownDays.map(d => {
     const allOff = d.slots.every(t => s.off.includes(d.date + "|" + t));
     return `<div style="display:flex; gap:8px; align-items:flex-start; margin-bottom:8px;">
-      <button type="button" class="gab-day-tog" data-day="${d.date}" title="Marcar/desmarcar o dia todo" style="min-width:74px; text-align:left; border:0; background:transparent; cursor:pointer; font-weight:700; color:var(--navy-deep); opacity:${allOff ? 0.45 : 1};">${gabWeekdayShort(d.date)} ${gabDateBr(d.date)}</button>
+      <button type="button" class="gab-day-tog" data-day="${d.date}" title="Marcar/desmarcar o dia todo" style="flex:0 0 96px; width:96px; padding:6px 0; white-space:nowrap; text-align:left; border:0; background:transparent; cursor:pointer; font-weight:700; color:var(--navy-deep); opacity:${allOff ? 0.45 : 1};">${gabWeekdayShort(d.date)} ${gabDateBr(d.date)}</button>
       <div style="display:flex; flex-wrap:wrap; gap:6px;">${d.slots.map(t => `<button type="button" class="gab-slot-btn ${s.off.includes(d.date + "|" + t) ? "" : "on"}" data-tog="${d.date}|${t}">${formatTime(t)}</button>`).join("")}</div>
     </div>`;
   }).join("");
@@ -3170,6 +3171,50 @@ function gabConfirmText(g) {
     "Se precisar remarcar, por favor nos avise com antecedência. Deus abençoe!",
   ].join("\n");
 }
+function gabConfirmCanvas(g) {
+  const W = 1080, H = 1260;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const NAVY = "#0B3A5B", NAVY2 = "#11507F", GOLD = "#C9A14A", GOLDL = "#E5C97D", PAPER = "#FBF7EC";
+  const font = (w, sz) => `${w} ${sz}px "Helvetica Neue", Arial, sans-serif`;
+  const fit = (txt, maxW, w, sz) => { x.font = font(w, sz); let t = String(txt); while (x.measureText(t).width > maxW && sz > 22) { sz -= 2; x.font = font(w, sz); } return sz; };
+  x.fillStyle = PAPER; x.fillRect(0, 0, W, H);
+  const gr = x.createLinearGradient(0, 0, W, 360); gr.addColorStop(0, NAVY); gr.addColorStop(1, NAVY2);
+  x.fillStyle = gr; x.fillRect(0, 0, W, 360);
+  x.fillStyle = GOLD; x.fillRect(0, 360, W, 8);
+  x.textAlign = "center"; x.textBaseline = "alphabetic";
+  x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText(String(CFG.churchName).toUpperCase(), W / 2, 84);
+  x.fillStyle = "#fff"; x.font = font("700", 74); x.fillText("Atendimento", W / 2, 190);
+  x.fillText("confirmado", W / 2, 275);
+  x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText("GABINETE PASTORAL", W / 2, 330);
+  // pessoa
+  const person = g.person || "";
+  x.fillStyle = "#7a6a35"; x.font = font("600", 28); x.fillText("PARA", W / 2, 440);
+  const psz = fit(person, W - 160, "700", 72); x.fillStyle = NAVY; x.font = font("700", psz); x.fillText(person, W / 2, 520);
+  x.fillStyle = "#E7DCB8"; x.fillRect(W / 2 - 80, 560, 160, 4);
+  // data
+  const d = parseDate(g.date);
+  const wk = d.toLocaleDateString("pt-BR", { weekday: "long" });
+  const wkC = wk.charAt(0).toUpperCase() + wk.slice(1);
+  const mes = d.toLocaleDateString("pt-BR", { month: "long" });
+  x.fillStyle = NAVY; x.font = font("700", 64); x.fillText(wkC, W / 2, 660);
+  x.fillStyle = "#7a6a35"; x.font = font("600", 46); x.fillText(`${d.getDate()} de ${mes} de ${d.getFullYear()}`, W / 2, 725);
+  // horário
+  const t = formatTime(g.time);
+  x.font = font("700", 84); const tw = x.measureText(t).width + 120;
+  x.fillStyle = "#fff"; x.strokeStyle = GOLD; x.lineWidth = 5;
+  x.beginPath(); x.roundRect ? x.roundRect(W / 2 - tw / 2, 780, tw, 124, 62) : x.rect(W / 2 - tw / 2, 780, tw, 124); x.fill(); x.stroke();
+  x.fillStyle = NAVY; x.fillText(t, W / 2, 870);
+  // pastor e local
+  const who = g.pastor || gabLeader();
+  x.fillStyle = "#7a6a35"; x.font = font("600", 26); x.fillText("COM", W / 2, 980);
+  const wsz = fit(who, W - 160, "700", 46); x.fillStyle = NAVY; x.font = font("700", wsz); x.fillText(who, W / 2, 1036);
+  const lsz = fit(CFG.churchName, W - 160, "500", 34); x.fillStyle = "#555"; x.font = font("500", lsz); x.fillText(CFG.churchName, W / 2, 1086);
+  x.fillStyle = NAVY; x.font = font("600", 28);
+  x.fillText("Se precisar remarcar, avise-nos com antecedência.", W / 2, 1170);
+  x.fillStyle = GOLD; x.font = font("600", 26); x.fillText("Deus abençoe!", W / 2, 1210);
+  return c;
+}
 function openGabMsg(g) { state.gabMsgOpen = { ...g }; renderGabMsgModal(); }
 function renderGabMsgModal() {
   const box = gabBox("gab-msg-container");
@@ -3190,15 +3235,41 @@ function renderGabMsgModal() {
             <input id="gm-phone" class="input" type="tel" inputmode="tel" value="${escapeHtml(g.phone || "")}" placeholder="(61) 99999-9999"></div>
           <div class="field"><label class="field-label" for="gm-text">Mensagem</label>
             <textarea id="gm-text" class="textarea" rows="10">${escapeHtml(gabConfirmText(g))}</textarea></div>
+          <div class="field"><label class="field-label">Arte (no lugar do texto)</label>
+            <div style="text-align:center;"><canvas id="gm-canvas" style="width:100%; max-width:360px; height:auto; border:1px solid var(--line, #ddd); border-radius:10px;"></canvas></div></div>
         </div>
         <div class="modal-footer" style="flex-wrap:wrap; gap:8px;">
           <button class="btn btn-secondary" data-close-gm>Agora não</button>
+          <button class="btn btn-secondary" id="gm-copy-img">Copiar imagem</button>
+          <button class="btn btn-secondary" id="gm-download">Baixar imagem</button>
+          ${navigator.share ? `<button class="btn btn-secondary" id="gm-share">${gabIsMobile() ? "Compartilhar (imagem + texto)" : "Compartilhar imagem"}</button>` : ""}
           <button class="btn btn-secondary" id="gm-copy">Copiar texto</button>
           <button class="btn btn-primary" id="gm-wa">Abrir WhatsApp</button>
         </div>
       </div>
     </div>`;
   box.querySelectorAll("[data-close-gm]").forEach(el => el.addEventListener("click", () => { state.gabMsgOpen = null; renderGabMsgModal(); }));
+  const gcv = gabConfirmCanvas(g);
+  { const sh = box.querySelector("#gm-canvas"); sh.width = gcv.width; sh.height = gcv.height; sh.getContext("2d").drawImage(gcv, 0, 0); }
+  const gname = `confirmacao-gabinete-${g.date}.png`;
+  box.querySelector("#gm-copy-img").addEventListener("click", async () => {
+    try { const b = await gabCanvasBlob(gcv); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); showToast("Imagem copiada — cole na conversa (Ctrl+V)", "success"); }
+    catch (_) { showToast("Este navegador não copia imagem. Use “Baixar imagem”.", "error"); }
+  });
+  box.querySelector("#gm-download").addEventListener("click", async () => {
+    const b = await gabCanvasBlob(gcv); const url = URL.createObjectURL(b);
+    const a = document.createElement("a"); a.href = url; a.download = gname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  });
+  box.querySelector("#gm-share")?.addEventListener("click", async () => {
+    try {
+      const file = new File([await gabCanvasBlob(gcv)], gname, { type: "image/png" });
+      const payload = { files: [file] };
+      if (gabIsMobile()) payload.text = box.querySelector("#gm-text").value;
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share(payload);
+      else showToast("Use “Copiar imagem” ou “Baixar imagem”.", "error");
+    } catch (err) { if (err && err.name !== "AbortError") showToast("Não foi possível compartilhar", "error"); }
+  });
   box.querySelector("#gm-copy").addEventListener("click", async () => showToast((await gabCopyText(box.querySelector("#gm-text").value)) ? "Texto copiado" : "Não foi possível copiar", "success"));
   box.querySelector("#gm-wa").addEventListener("click", async () => {
     let digits = box.querySelector("#gm-phone").value.replace(/\D/g, "");
@@ -5463,8 +5534,8 @@ function openImageLightbox(dataUrl, title, filename, onRemove) {
   if (!host) {
     host = document.createElement("div");
     host.id = "image-lightbox-container";
-    document.body.appendChild(host);
   }
+  document.body.appendChild(host);   // sempre por cima de outras janelas abertas
   const close = () => { host.innerHTML = ""; };
   host.innerHTML = `
     <div class="overlay img-lightbox-overlay" data-close-lightbox>
@@ -6537,6 +6608,66 @@ $("#gab-list-btn")?.addEventListener("click", () => {
   renderGabListModal();
 });
 
+// ── Participantes (consulta): lista somente leitura com foto e download, para todos os usuários ──
+function ensurePeopleViewBtn() {
+  if (document.getElementById("people-view-btn")) return;
+  const anchor = document.getElementById("gab-list-btn");
+  if (!anchor) return;
+  const b = document.createElement("button");
+  b.id = "people-view-btn"; b.className = "btn btn-light"; b.title = "Participantes (consulta e fotos)"; b.setAttribute("aria-label", "Participantes");
+  b.innerHTML = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Participantes</span>`;
+  anchor.insertAdjacentElement("afterend", b);
+  b.addEventListener("click", () => { state.peopleViewOpen = true; state.peopleViewQ = ""; renderPeopleViewModal(); });
+}
+function peopleViewListHtml() {
+  const q = masterKey(state.peopleViewQ || "");
+  const list = state.people.filter(p => !q || masterKey(p.name).includes(q));
+  if (!list.length) return `<div class="gab-empty" style="padding:14px 0;">Nenhum participante encontrado.</div>`;
+  return list.map(p => {
+    const av = p.photo
+      ? `<img class="person-photo-thumb" src="${p.photo}" alt="${escapeHtml(p.name)}" data-pv-view="${escapeHtml(p.name)}" title="Ver foto" style="cursor:pointer;">`
+      : `<div class="person-photo-thumb person-photo-placeholder" title="Sem foto">${escapeHtml(personInitials(p.name))}</div>`;
+    const guest = p.isGuest ? `<span class="guest-tag" style="margin-left:4px;">✦ convidado(a)</span>` : "";
+    const dl = p.photo ? `<button type="button" class="settings-icon-btn" data-pv-dl="${escapeHtml(p.name)}" title="Baixar foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>` : "";
+    return `<div class="settings-item">${av}<span class="settings-item-name">${escapeHtml(p.name)}${guest}</span><div class="settings-item-actions">${dl}</div></div>`;
+  }).join("");
+}
+function renderPeopleViewModal() {
+  const box = gabBox("people-view-container");
+  if (!state.peopleViewOpen) { box.innerHTML = ""; return; }
+  box.innerHTML = `
+    <div class="overlay" data-close-pv>
+      <div class="modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <div class="modal-title-block">
+            <div class="modal-eyebrow">Consulta</div>
+            <div class="modal-title">Participantes</div>
+          </div>
+          <button class="modal-close" data-close-pv><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        </div>
+        <div class="modal-body">
+          <input id="pv-search" class="input" type="search" placeholder="Buscar participante…" autocomplete="off" style="margin-bottom:10px;">
+          <div id="pv-list">${peopleViewListHtml()}</div>
+        </div>
+      </div>
+    </div>`;
+  const bindList = () => {
+    box.querySelectorAll("[data-pv-view]").forEach(el => el.addEventListener("click", () => {
+      const p = state.people.find(x => masterKey(x.name) === masterKey(el.dataset.pvView)); if (!p || !p.photo) return;
+      openImageLightbox(p.photo, p.name, slugFilename(p.name, "foto"), null);
+    }));
+    box.querySelectorAll("[data-pv-dl]").forEach(el => el.addEventListener("click", () => {
+      const p = state.people.find(x => masterKey(x.name) === masterKey(el.dataset.pvDl)); if (!p || !p.photo) return;
+      downloadDataUrl(p.photo, slugFilename(p.name, "foto"));
+    }));
+  };
+  bindList();
+  box.querySelectorAll("[data-close-pv]").forEach(el => el.addEventListener("click", () => { state.peopleViewOpen = false; renderPeopleViewModal(); }));
+  box.querySelector("#pv-search").addEventListener("input", (e) => {
+    state.peopleViewQ = e.target.value; box.querySelector("#pv-list").innerHTML = peopleViewListHtml(); bindList();
+  });
+}
+
 $("#settings-btn").addEventListener("click", () => {
   state.showSettings = true;
   editingItem = null;
@@ -6648,6 +6779,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (state.editingGab) { state.editingGab = null; renderGabModal(); }
     else if (state.gabAvailOpen) { state.gabAvailOpen = null; renderGabAvailModal(); }
+    else if (state.peopleViewOpen) { state.peopleViewOpen = false; renderPeopleViewModal(); }
     else if (state.gabMsgOpen) { state.gabMsgOpen = null; renderGabMsgModal(); }
     else if (state.gabShareOpen) { state.gabShareOpen = null; renderGabShareModal(); }
     else if (state.leadersOpen) { state.leadersOpen = false; renderLeadersModal(); }
