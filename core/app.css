@@ -2288,7 +2288,7 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
   width: calc(100% - 16px); z-index: 3; pointer-events: none;
 }
 @media (min-width: 1024px) { .noservice-title { font-size: 13px; } .noservice-reason { font-size: 12px; } }
-.day.has-noservice .day-events, .day.has-noservice .day-gab-lines, .day.has-noservice .dots { opacity: .28; }
+.day.has-noservice .day-events, .day.has-noservice .dots { opacity: .28; }
 /* semana / modal */
 .noservice-week, .noservice-modal { margin: 0 0 12px; padding: 12px 14px; }
 .noservice-week .noservice-title, .noservice-modal .noservice-title { font-size: 15px; }
