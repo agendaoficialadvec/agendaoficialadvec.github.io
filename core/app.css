@@ -2259,15 +2259,15 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 .gab-per-tag { flex: 0 0 52px; font-size: 12px; font-weight: 700; color: var(--navy-deep); }
 
 /* Botão Gabinetes da barra de ferramentas */
-#gab-list-btn {
+#gab-list-btn, #vis-list-btn {
   background: linear-gradient(135deg, var(--navy-deep), var(--navy));
   color: #fff;
   border: 1px solid var(--gold);
   font-weight: 700;
   box-shadow: 0 2px 8px rgba(11,58,91,.25);
 }
-#gab-list-btn .ico { color: var(--gold-light); width: 18px; height: 18px; }
-#gab-list-btn:hover:not(:disabled) {
+#gab-list-btn .ico, #vis-list-btn .ico { color: var(--gold-light); width: 18px; height: 18px; }
+#gab-list-btn:hover:not(:disabled), #vis-list-btn:hover:not(:disabled) {
   background: linear-gradient(135deg, var(--navy), var(--navy-deep));
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(11,58,91,.35);
@@ -2317,3 +2317,27 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
 .nsv-ask { font-size: 13px; margin-bottom: 10px; }
 .nsv-ask ul { margin: 6px 0 6px 18px; padding: 0; }
 .nsv-ask small { color: var(--muted); }
+
+
+/* ─── Visitas pastorais (separadas dos Gabinetes: verde-azulado) ─── */
+#vis-list-btn { background: linear-gradient(135deg, #0F5A4E, #1F7A6B); }
+#vis-list-btn:hover:not(:disabled) { background: linear-gradient(135deg, #1F7A6B, #0F5A4E); box-shadow: 0 6px 16px rgba(15,90,78,.35); }
+.day-gab.day-vis { background: #1F7A6B; color: #E8FFF8; }
+.gab-line.vis { color: #0F5A4E; background: rgba(31,122,107,.12); border-left-color: #1F7A6B; }
+.gab-section.vis { background: rgba(31,122,107,.07); border-color: rgba(31,122,107,.28); }
+.gab-section.vis .gab-section-title { color: #0F5A4E; }
+.gab-section.vis .gab-add-btn { background: #1F7A6B; }
+.gab-section.vis .gab-add-btn:hover { background: #0F5A4E; }
+.gab-section.vis .gab-time { color: #0F5A4E; }
+.modal.vis-theme .modal-eyebrow { color: #1F7A6B; }
+.modal.vis-theme .gab-add-btn { background: #1F7A6B; }
+
+/* Aviso do dia no celular (mês): célula pequena → só um "X" vermelho em quadrado preto */
+@media (max-width: 639px) {
+  .day .noservice {
+    width: 34px; height: 34px; padding: 0; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .day .noservice .noservice-title, .day .noservice .noservice-reason { display: none; }
+  .day .noservice::before { content: "\2715"; color: #ff2a2a; font-size: 20px; font-weight: 800; line-height: 1; }
+}

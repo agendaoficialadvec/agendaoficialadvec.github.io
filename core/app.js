@@ -503,6 +503,8 @@ const state = {
   manualEvents: [],            // eventos cadastrados livremente
   gabAvail: null,              // disponibilidade dos pastores (doc privado gabinetes/_disponibilidade)
   gabAvailOpen: null, gabShareOpen: null, gabMsgOpen: null, peopleViewOpen: false, peopleViewQ: "",
+  visitas: [],                 // visitas pastorais (mesma coleção "gabinetes", campo kind = "visita")
+  visAvail: null,              // disponibilidade para visitas (doc privado gabinetes/_disponibilidade_visitas)
   gabinetes: [],               // agendamentos de gabinete pastoral (coleção privada "gabinetes"; só quem tem permissão recebe)
   leadersOpen: false,          // modal de edição dos dirigentes (clicando em "Pastor Dirigente", só admin)
   gabListOpen: false,          // tela "Gabinetes" (lista de agendamentos) aberta?
@@ -593,7 +595,7 @@ onAuthStateChanged(fbAuth, async (user) => {
     firestoreUnsubscribers.forEach(u => { try { u(); } catch (_) {} });
     firestoreUnsubscribers = [];
     state.manualEvents = [];
-    state.gabinetes = [];
+    state.gabinetes = []; state.visitas = []; state.visAvail = null;
     state.gabAvail = null; state.gabAvailOpen = null; state.gabShareOpen = null; state.gabMsgOpen = null;
     state.gabListOpen = false;
     state.leadersOpen = false;
@@ -786,6 +788,7 @@ function initFirestoreListeners() {
           name: data.name,
           isGuest: !!data.isGuest,
           gabPastor: !!data.gabPastor,
+          visPastor: !!data.visPastor,
           isPinned: data.isPinned !== undefined ? !!data.isPinned : shouldAutoPin(data.name),
           photo: data.photo || null,
           _key: d.id,
@@ -868,7 +871,10 @@ function initFirestoreListeners() {
       onSnapshot(collection(fbDb, "gabinetes"), (snap) => {
         const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         state.gabAvail = all.find(d => d.id === "_disponibilidade") || null;
-        state.gabinetes = all.filter(d => !String(d.id).startsWith("_"));
+        state.visAvail = all.find(d => d.id === "_disponibilidade_visitas") || null;
+        const items = all.filter(d => !String(d.id).startsWith("_"));
+        state.gabinetes = items.filter(d => d.kind !== "visita");   // docs antigos (sem kind) = gabinete
+        state.visitas = items.filter(d => d.kind === "visita");
         render();
       }, (err) => {
         console.error("Erro no listener gabinetes:", err);
@@ -1286,6 +1292,11 @@ async function setPersonGab(name, v) {
   try { await updateDoc(doc(fbDb, "people", masterKey(name)), { gabPastor: !!v }); return true; }
   catch (err) { showToast("Erro: " + err.message, "error"); return false; }
 }
+async function setPersonVis(name, v) {
+  if (!canEdit()) return false;
+  try { await updateDoc(doc(fbDb, "people", masterKey(name)), { visPastor: !!v }); return true; }
+  catch (err) { showToast("Erro: " + err.message, "error"); return false; }
+}
 async function setPersonPinned(name, isPinned) {
   if (!canEdit()) return false;
   const k = masterKey(name);
@@ -1325,7 +1336,7 @@ async function renamePerson(oldName, newName) {
   try {
     // Cria novo doc, deleta antigo
     await setDoc(doc(fbDb, "people", nk), {
-      name: nv, isGuest: !!oldPerson.isGuest, gabPastor: !!oldPerson.gabPastor, isPinned: !!oldPerson.isPinned,
+      name: nv, isGuest: !!oldPerson.isGuest, gabPastor: !!oldPerson.gabPastor, visPastor: !!oldPerson.visPastor, isPinned: !!oldPerson.isPinned,
       photo: oldPerson.photo || null, _key: nk
     });
     await deleteDoc(doc(fbDb, "people", ok));
@@ -1911,7 +1922,7 @@ async function setUserGabinetes(uid, level) {
     await updateDoc(doc(fbDb, "users", uid), { gabinetes: level });
     await loadUsersList();
     render();
-    showToast("Acesso aos gabinetes atualizado (vale no próximo acesso do usuário)", "success");
+    showToast("Acesso a gabinetes e visitas atualizado (vale no próximo acesso do usuário)", "success");
   } catch (err) { showToast("Erro: " + err.message, "error"); }
 }
 async function setUserApproval(uid, approved) {
@@ -2269,6 +2280,7 @@ function render() {
   renderPeopleDatalist();
   renderSettingsModal();
   $("#gab-list-btn")?.classList.toggle("hidden", !canViewGab());
+  $("#vis-list-btn")?.classList.toggle("hidden", !canViewGab());
   ensurePeopleViewBtn();
   { const pv = document.getElementById("people-view-btn"); if (pv) pv.classList.toggle("hidden", state.auth.userDoc?.role !== "viewer" || !state.auth.userDoc?.approved); }
   const leadEl = $(".leadership");
@@ -2369,7 +2381,8 @@ function renderCalendar() {
   container.innerHTML = days.map((day) => {
     const isInactive = day.dateStr < AGENDA_START;
     const evs = isInactive ? [] : applyFilters(getEventsForDate(day.dateStr), day.dateStr);
-    const gabs = isInactive ? [] : getGabForDate(day.dateStr);
+    const gabs = isInactive ? [] : getGabForDate(day.dateStr, "gab");
+    const visits = isInactive ? [] : getGabForDate(day.dateStr, "vis");
     const dow = day.date.getDay();
     const isWeekend = dow === 0 || dow === 6;
     const dayIsToday = isToday(day.date);
@@ -2446,6 +2459,7 @@ function renderCalendar() {
             <span class="day-name-full">${DAY_NAMES_MED[dow]}</span>
           </span>
           <div style="display: flex; align-items: center; gap: 6px;">
+            ${visits.length > 0 ? `<span class="day-gab day-vis" title="Visita pastoral: ${visits.length} ${visits.length === 1 ? "visita" : "visitas"}">${VIS_ICON}${visits.length > 1 ? visits.length : ""}</span>` : ""}
             ${gabs.length > 0 ? `<span class="day-gab" title="Gabinete pastoral: ${gabs.length} ${gabs.length === 1 ? "atendimento" : "atendimentos"}">${GAB_ICON}${gabs.length > 1 ? gabs.length : ""}</span>` : ""}
             ${evs.length > 0 ? `<span class="day-count">${evs.length}</span>` : ""}
             <span class="day-num ${dayNumClass}">${day.date.getDate()}</span>
@@ -2453,6 +2467,7 @@ function renderCalendar() {
         </div>
         <div class="day-events">${eventsHtml}${moreHtml}</div>
         ${gabs.length > 0 ? `<div class="day-gab-lines">${gabs.slice(0, 3).map(g => `<div class="gab-line" title="Gabinete — ${escapeHtml(g.person || "")}">${GAB_ICON}<span>${g.time ? escapeHtml(formatTime(g.time)) + " " : ""}${escapeHtml(g.person || "Gabinete")}</span></div>`).join("")}${gabs.length > 3 ? `<div class="gab-line"><span>+ ${gabs.length - 3} gabinete${gabs.length - 3 > 1 ? "s" : ""}</span></div>` : ""}</div>` : ""}
+        ${visits.length > 0 ? `<div class="day-gab-lines">${visits.slice(0, 3).map(g => `<div class="gab-line vis" title="Visita — ${escapeHtml(g.person || "")}">${VIS_ICON}<span>${g.time ? escapeHtml(formatTime(g.time)) + " " : ""}${escapeHtml(g.person || "Visita")}</span></div>`).join("")}${visits.length > 3 ? `<div class="gab-line vis"><span>+ ${visits.length - 3} visita${visits.length - 3 > 1 ? "s" : ""}</span></div>` : ""}</div>` : ""}
         <div class="dots">${dotsHtml}</div>
         ${periodsHtml}
         ${isInactive ? "" : dayOthersHtml(day.dateStr)}
@@ -2784,11 +2799,60 @@ function bindRestoreHandlers(rootEl) {
 // ════════════════════════════════════════════════════════════════════════════
 // GABINETE PASTORAL — agendamento de atendimentos (privado, por permissão)
 // ════════════════════════════════════════════════════════════════════════════
+// ── Gabinete x Visita pastoral: mesmas funções, textos/dados próprios. GK = tipo ativo. ──
+const VIS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>`;
+const GKINDS = {
+  gab: {
+    id: "gab", kind: "gabinete", flag: "gabPastor", availDoc: "_disponibilidade", availKey: "gabAvail",
+    label: "Gabinete pastoral", title: "Gabinete Pastoral", plural: "Gabinetes", listEyebrow: "Atendimento pastoral",
+    availTitle: "Horários de atendimento", availBtn: "Horários de atendimento", markDays: "1. Marque os dias em que vai atender",
+    periodsLbl: "2. Períodos de atendimento", intervalLbl: "Intervalo entre os atendimentos",
+    fitErr: "cada período precisa caber ao menos um atendimento (fim depois do início)",
+    availSaved: "Horários de atendimento salvos", agendaOwn: "Cada pastor(a) tem a sua própria agenda de atendimento.",
+    shareHead: "Horários disponíveis para atendimento:", shareSub: "HORÁRIOS DISPONÍVEIS PARA ATENDIMENTO",
+    shareClose: "Para agendar, responda com o dia e o horário escolhido.",
+    shareFile: "horarios-gabinete", confirmFile: "confirmacao-gabinete", busy: "atendimento",
+    saved: "Gabinete agendado", updated: "Gabinete atualizado", removed: "Gabinete removido",
+    removeConfirm: (g) => `Remover o gabinete de "${g.person || "sem nome"}" (${g.time ? formatTime(g.time) : "sem horário"})?`,
+    emptyNext: "Nenhum gabinete agendado.", emptyPast: "Nenhum gabinete anterior.",
+    formNew: "Agendar atendimento", formEdit: "Editar atendimento", personLbl: "Pessoa / família atendida", personPh: "Nome de quem será atendido",
+    personErr: "Informe quem será atendido", flagLbl: "Atende gabinete",
+    pastorHint: "Padrão: pastor dirigente. A lista mostra os(as) pastores(as) marcados(as) como “Pastor(a) que atende gabinete” em Participantes.",
+    confirmLead: (who) => `Confirmamos o seu atendimento no *Gabinete Pastoral* com ${who}:`,
+    confirmHead: ["Atendimento", "confirmado"], confirmSub: "GABINETE PASTORAL",
+  },
+  vis: {
+    id: "vis", kind: "visita", flag: "visPastor", availDoc: "_disponibilidade_visitas", availKey: "visAvail",
+    label: "Visita pastoral", title: "Visita Pastoral", plural: "Visitas", listEyebrow: "Visitas pastorais",
+    availTitle: "Horários de visita", availBtn: "Horários de visita", markDays: "1. Marque os dias em que vai visitar",
+    periodsLbl: "2. Períodos de visita", intervalLbl: "Intervalo entre as visitas",
+    fitErr: "cada período precisa caber ao menos uma visita (fim depois do início)",
+    availSaved: "Horários de visita salvos", agendaOwn: "Cada pastor(a) tem a sua própria agenda de visitas.",
+    shareHead: "Horários disponíveis para visita:", shareSub: "HORÁRIOS DISPONÍVEIS PARA VISITA",
+    shareClose: "Para agendar, responda com o dia e o horário escolhido.",
+    shareFile: "horarios-visita", confirmFile: "confirmacao-visita", busy: "visita",
+    saved: "Visita agendada", updated: "Visita atualizada", removed: "Visita removida",
+    removeConfirm: (g) => `Remover a visita a "${g.person || "sem nome"}" (${g.time ? formatTime(g.time) : "sem horário"})?`,
+    emptyNext: "Nenhuma visita agendada.", emptyPast: "Nenhuma visita anterior.",
+    formNew: "Agendar visita", formEdit: "Editar visita", personLbl: "Pessoa / família visitada", personPh: "Nome de quem será visitado(a)",
+    personErr: "Informe quem será visitado(a)", flagLbl: "Faz visitas",
+    pastorHint: "Padrão: pastor dirigente. A lista mostra os(as) pastores(as) marcados(as) como “Pastor(a) que faz visitas” em Participantes.",
+    confirmLead: (who) => `Confirmamos a *Visita Pastoral* com ${who}:`,
+    confirmHead: ["Visita", "confirmada"], confirmSub: "VISITA PASTORAL",
+  },
+};
+let GK = GKINDS.gab;                       // tipo ativo (definido ao abrir lista/formulário/modais)
+const gkOf = (g) => (g && g.kind === "visita") ? GKINDS.vis : GKINDS.gab;
+const gabList = (k) => ((k || GK).id === "vis") ? state.visitas : state.gabinetes;
+const gabAllList = () => [...state.gabinetes, ...state.visitas];
+const gabFindAny = (id) => gabAllList().find(x => x.id === id);
+const gabAvailData = () => state[GK.availKey];
+
 const GAB_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
 
-function getGabForDate(dateStr) {
+function getGabForDate(dateStr, kindId) {
   if (!canViewGab()) return [];
-  return state.gabinetes
+  return gabList(kindId ? GKINDS[kindId] : GK)
     .filter(g => g.date === dateStr)
     .sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
 }
@@ -2799,12 +2863,12 @@ async function saveGab(id, data) {
   if (conflict) { showToast(gabConflictMsg(conflict, data.pastor), "error"); return false; }
   try {
     if (id) {
-      await updateDoc(doc(fbDb, "gabinetes", id), { ...data, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
-      showToast("Gabinete atualizado", "success");
+      await updateDoc(doc(fbDb, "gabinetes", id), { ...data, kind: GK.kind, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
+      showToast(GK.updated, "success");
     } else {
-      const ref = await addDoc(collection(fbDb, "gabinetes"), { ...data, createdAt: serverTimestamp(), createdBy: state.auth.user?.uid || null });
+      const ref = await addDoc(collection(fbDb, "gabinetes"), { ...data, kind: GK.kind, createdAt: serverTimestamp(), createdBy: state.auth.user?.uid || null });
       state.lastGabId = (ref && ref.id) || null;
-      showToast("Gabinete agendado", "success");
+      showToast(GK.saved, "success");
     }
     return true;
   } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
@@ -2813,12 +2877,19 @@ async function deleteGab(id) {
   if (!canEditGab()) { showToast("Sem permissão", "error"); return; }
   try {
     await deleteDoc(doc(fbDb, "gabinetes", id));
-    showToast("Gabinete removido", "success");
+    showToast(GK.removed, "success");
   } catch (err) { showToast("Erro: " + err.message, "error"); }
 }
 
-// Bloco "Gabinete pastoral" do dia (modal do dia e cards da semana).
+// Blocos do dia (modal do dia e cards da semana): "Gabinete pastoral" e "Visita pastoral", separados.
 function gabSectionHtml(dateStr) {
+  if (!canViewGab()) return "";
+  const prev = GK;
+  try {
+    return ["gab", "vis"].map(k => { GK = GKINDS[k]; return gabSectionOne(dateStr); }).join("");
+  } finally { GK = prev; }
+}
+function gabSectionOne(dateStr) {
   if (!canViewGab()) return "";
   const list = getGabForDate(dateStr);
   const editable = canEditGab();
@@ -2829,6 +2900,7 @@ function gabSectionHtml(dateStr) {
       <div class="gab-main">
         <div class="gab-person">${escapeHtml(g.person || "(sem nome)")}</div>
         ${g.pastor ? `<div class="gab-sub">${escapeHtml(g.pastor)}</div>` : ""}
+        ${g.address ? `<div class="gab-sub">📍 ${escapeHtml(g.address)}</div>` : ""}
         ${g.notes ? `<div class="gab-notes">${escapeHtml(g.notes)}</div>` : ""}
       </div>
       ${editable ? `<div class="gab-actions">
@@ -2838,10 +2910,10 @@ function gabSectionHtml(dateStr) {
       </div>` : ""}
     </div>`).join("");
   return `
-    <div class="gab-section">
+    <div class="gab-section ${GK.id === "vis" ? "vis" : ""}">
       <div class="gab-section-head">
-        <div class="gab-section-title">${GAB_ICON}Gabinete pastoral${list.length ? ` · ${list.length}` : ""}</div>
-        ${editable ? `<button type="button" class="gab-add-btn" data-gab-add="${dateStr}">+ Agendar</button>` : ""}
+        <div class="gab-section-title">${GK.id === "vis" ? VIS_ICON : GAB_ICON}${GK.label}${list.length ? ` · ${list.length}` : ""}</div>
+        ${editable ? `<button type="button" class="gab-add-btn" data-gab-add="${dateStr}" data-kind="${GK.id}">+ Agendar</button>` : ""}
       </div>
       ${items}
     </div>`;
@@ -2852,32 +2924,35 @@ function bindGabHandlers(rootEl) {
   rootEl.querySelectorAll("[data-gab-add]").forEach((el) => {
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      state.editingGab = { mode: "new", date: el.dataset.gabAdd, time: "", person: "", phone: "", pastor: getSiteConfig().leaderName || "", notes: "" };
+      GK = GKINDS[el.dataset.kind] || GK;
+      state.editingGab = { mode: "new", date: el.dataset.gabAdd, time: "", person: "", phone: "", address: "", pastor: getSiteConfig().leaderName || "", notes: "" };
       renderGabModal();
     });
   });
   rootEl.querySelectorAll("[data-gab-edit]").forEach((el) => {
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      const g = state.gabinetes.find(x => x.id === el.dataset.gabEdit);
+      const g = gabFindAny(el.dataset.gabEdit);
       if (!g) return;
-      state.editingGab = { mode: "edit", id: g.id, date: g.date || "", time: g.time || "", person: g.person || "", phone: g.phone || "", pastor: g.pastor || "", notes: g.notes || "" };
+      GK = gkOf(g);
+      state.editingGab = { mode: "edit", id: g.id, date: g.date || "", time: g.time || "", person: g.person || "", phone: g.phone || "", address: g.address || "", pastor: g.pastor || "", notes: g.notes || "" };
       renderGabModal();
     });
   });
   rootEl.querySelectorAll("[data-gab-msg]").forEach((el) => {
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      const g = state.gabinetes.find(x => x.id === el.dataset.gabMsg);
-      if (g) openGabMsg(g);
+      const g = gabFindAny(el.dataset.gabMsg);
+      if (g) { GK = gkOf(g); openGabMsg(g); }
     });
   });
   rootEl.querySelectorAll("[data-gab-del]").forEach((el) => {
     el.addEventListener("click", async (e) => {
       e.stopPropagation();
-      const g = state.gabinetes.find(x => x.id === el.dataset.gabDel);
+      const g = gabFindAny(el.dataset.gabDel);
       if (!g) return;
-      if (!confirm(`Remover o gabinete de "${g.person || "sem nome"}" (${g.time ? formatTime(g.time) : "sem horário"})?`)) return;
+      GK = gkOf(g);
+      if (!confirm(GK.removeConfirm(g))) return;
       await deleteGab(g.id);
     });
   });
@@ -2909,7 +2984,8 @@ function gabWeekdayShort(dateStr) {
 
 function gabAvailFor(name) {
   const k = masterKey(name || gabLeader());
-  return ((state.gabAvail && state.gabAvail.pastors) || []).find(p => masterKey(p.name) === k) || null;
+  const av = gabAvailData();
+  return ((av && av.pastors) || []).find(p => masterKey(p.name) === k) || null;
 }
 // Horários da agenda do(a) pastor(a) naquele dia (sem descontar os já agendados)
 function gabSlotsFor(pastor, dateStr) {
@@ -2932,7 +3008,7 @@ function gabConflict(pastor, dateStr, time, excludeId) {
   const step = a ? Math.max(5, Number(a.interval) || 30) : 1;
   const k = masterKey(pastor || gabLeader());
   const t = gabTimeToMin(time);
-  return state.gabinetes.find(g => g.id !== excludeId && g.date === dateStr && g.time
+  return gabAllList().find(g => g.id !== excludeId && g.date === dateStr && g.time
     && masterKey(g.pastor || gabLeader()) === k && Math.abs(gabTimeToMin(g.time) - t) < step) || null;
 }
 function gabFreeSlots(pastor, dateStr, excludeId) {
@@ -2944,19 +3020,19 @@ function gabFreeSlots(pastor, dateStr, excludeId) {
   return slots;
 }
 function gabConflictMsg(c, pastor) {
-  return `Conflito: ${pastor || gabLeader() || "o(a) pastor(a)"} já tem atendimento em ${gabDateBr(c.date)} às ${formatTime(c.time)}${c.person ? " (" + c.person + ")" : ""}.`;
+  return `Conflito: ${pastor || gabLeader() || "o(a) pastor(a)"} já tem ${gkOf(c).busy} em ${gabDateBr(c.date)} às ${formatTime(c.time)}${c.person ? " (" + c.person + ")" : ""}.`;
 }
 
 async function saveGabAvail(entry) {
   if (!canEditGab()) { showToast("Sem permissão", "error"); return false; }
   const k = masterKey(entry.name);
-  const others = ((state.gabAvail && state.gabAvail.pastors) || []).filter(p => masterKey(p.name) !== k);
+  const others = ((gabAvailData() && gabAvailData().pastors) || []).filter(p => masterKey(p.name) !== k);
   const has = Object.keys(entry.days || {}).length > 0;
   const pastors = has ? [...others, entry] : others;
   try {
-    await setDoc(doc(fbDb, "gabinetes", "_disponibilidade"), { pastors, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
-    state.gabAvail = { pastors };
-    showToast(has ? "Horários de atendimento salvos" : "Horários removidos", "success");
+    await setDoc(doc(fbDb, "gabinetes", GK.availDoc), { pastors, updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null });
+    state[GK.availKey] = { pastors };
+    showToast(has ? GK.availSaved : "Horários removidos", "success");
     return true;
   } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
 }
@@ -3033,8 +3109,8 @@ function renderGabAvailModal() {
       <div class="modal" onclick="event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-block">
-            <div class="modal-eyebrow">Gabinete pastoral</div>
-            <div class="modal-title">Horários de atendimento</div>
+            <div class="modal-eyebrow">${GK.label}</div>
+            <div class="modal-title">${GK.availTitle}</div>
           </div>
           <button class="modal-close" data-close-av><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
@@ -3042,10 +3118,10 @@ function renderGabAvailModal() {
           <div class="field">
             <label class="field-label" for="av-pastor">Pastor(a)</label>
             <select id="av-pastor" class="select">${buildGabPastorOptions(d.name)}</select>
-            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Cada pastor(a) tem a sua própria agenda de atendimento.</div>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">${GK.agendaOwn}</div>
           </div>
           <div class="field">
-            <label class="field-label">1. Marque os dias em que vai atender</label>
+            <label class="field-label">${GK.markDays}</label>
             <div class="av-cal">
               <div class="av-cal-head">
                 <button type="button" class="gab-icon-btn" id="av-prev" title="Mês anterior">‹</button>
@@ -3058,7 +3134,7 @@ function renderGabAvailModal() {
             <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Toque no dia para marcar. Toque de novo no dia selecionado para desmarcar. ${marked.length ? `<strong>${marked.length} dia(s) marcado(s).</strong>` : ""}</div>
           </div>
           <div class="field">
-            <label class="field-label">2. Períodos de atendimento${d.focus ? ` — <span style="text-transform:capitalize; letter-spacing:0;">${escapeHtml(wk)}</span>` : ""}</label>
+            <label class="field-label">${GK.periodsLbl}${d.focus ? ` — <span style="text-transform:capitalize; letter-spacing:0;">${escapeHtml(wk)}</span>` : ""}</label>
             ${focusPeriods ? `
               <div id="av-periods">${focusPeriods.map(gabPeriodRowHtml).join("") || `<div class="gab-empty">Nenhum período neste dia.</div>`}</div>
               <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
@@ -3071,7 +3147,7 @@ function renderGabAvailModal() {
             ` : `<div class="gab-empty" style="padding:8px 0;">Toque em um dia marcado no calendário para definir os períodos (manhã, tarde, noite).</div>`}
           </div>
           <div class="field">
-            <label class="field-label" for="av-interval">Intervalo entre os atendimentos</label>
+            <label class="field-label" for="av-interval">${GK.intervalLbl}</label>
             <select id="av-interval" class="select">${ivOpts}</select>
             <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Ex.: das 09:00 às 12:00 com 30 minutos gera 09h, 09h30, 10h, 10h30, 11h e 11h30.</div>
           </div>
@@ -3119,7 +3195,7 @@ function renderGabAvailModal() {
       const ps = d.days[k].filter(p => p.start && p.end);
       if (!ps.length) continue;
       for (const p of ps) {
-        if (gabTimeToMin(p.end) - gabTimeToMin(p.start) < d.interval) { showToast(`Em ${gabDateBr(k)}: cada período precisa caber ao menos um atendimento (fim depois do início)`, "error"); return; }
+        if (gabTimeToMin(p.end) - gabTimeToMin(p.start) < d.interval) { showToast(`Em ${gabDateBr(k)}: ${GK.fitErr}`, "error"); return; }
       }
       const seen = new Set();
       out[k] = ps.filter(p => { const x = p.start + "|" + p.end; if (seen.has(x)) return false; seen.add(x); return true; });
@@ -3144,13 +3220,13 @@ function gabShareData(pastor, days) {
 }
 function gabShareText(pastor, data) {
   const who = pastor || gabLeader();
-  const lines = [`*Gabinete Pastoral — ${who}*`, `${CFG.churchName}`, "", "Horários disponíveis para atendimento:", ""];
+  const lines = [`*${GK.title} — ${who}*`, `${CFG.churchName}`, "", GK.shareHead, ""];
   data.forEach(d => {
     lines.push(`*${gabWeekdayShort(d.date)}, ${gabDateBr(d.date)}*`);
     lines.push(d.slots.map(formatTime).join(" · "));
     lines.push("");
   });
-  lines.push("Para agendar, responda com o dia e o horário escolhido. 🙏");
+  lines.push(GK.shareClose + " 🙏");
   return lines.join("\n");
 }
 function gabShareCanvas(pastor, data) {
@@ -3169,11 +3245,11 @@ function gabShareCanvas(pastor, data) {
   x.fillStyle = GOLD; x.fillRect(0, HEAD, W, 8);
   x.textAlign = "center"; x.textBaseline = "alphabetic";
   x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText(String(CFG.churchName).toUpperCase(), W / 2, 70);
-  x.fillStyle = "#fff"; x.font = font("700", 62); x.fillText("Gabinete Pastoral", W / 2, 150);
+  x.fillStyle = "#fff"; x.font = font("700", 62); x.fillText(GK.title, W / 2, 150);
   x.fillStyle = "#fff"; x.font = font("500", 36);
   let who = pastor || gabLeader(); while (x.measureText(who).width > W - PAD * 2 && who.length > 4) who = who.slice(0, -2);
   x.fillText(who, W / 2, 205);
-  x.fillStyle = GOLDL; x.font = font("600", 26); x.fillText("HORÁRIOS DISPONÍVEIS PARA ATENDIMENTO", W / 2, 248);
+  x.fillStyle = GOLDL; x.font = font("600", 26); x.fillText(GK.shareSub, W / 2, 248);
   let y = HEAD + 8 + 18;
   data.forEach((d, idx) => {
     const h = rowH(d.slots.length);
@@ -3191,7 +3267,7 @@ function gabShareCanvas(pastor, data) {
     y += h;
   });
   x.textAlign = "center"; x.fillStyle = NAVY; x.font = font("600", 30);
-  x.fillText("Para agendar, responda com o dia e o horário escolhido.", W / 2, H - 62);
+  x.fillText(GK.shareClose, W / 2, H - 62);
   return c;
 }
 function gabCanvasBlob(c) { return new Promise(res => c.toBlob(res, "image/png")); }
@@ -3240,7 +3316,7 @@ function renderGabShareModal() {
       <div class="modal" onclick="event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-block">
-            <div class="modal-eyebrow">Gabinete pastoral</div>
+            <div class="modal-eyebrow">${GK.label}</div>
             <div class="modal-title">Enviar horários disponíveis</div>
           </div>
           <button class="modal-close" data-close-sh><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
@@ -3252,7 +3328,7 @@ function renderGabShareModal() {
             <div class="field"><label class="field-label" for="sh-days">Período</label>
               <select id="sh-days" class="select">${dayOpts}</select></div>
           </div>
-          ${!hasAvail ? `<div class="gab-empty" style="padding:10px 0;">Este(a) pastor(a) ainda não tem dias e horários cadastrados. Use o botão “Horários de atendimento”.</div>`
+          ${!hasAvail ? `<div class="gab-empty" style="padding:10px 0;">Este(a) pastor(a) ainda não tem dias e horários cadastrados. Use o botão “${GK.availBtn}”.</div>`
             : !all.length ? `<div class="gab-empty" style="padding:10px 0;">Não há horários livres neste período.</div>`
             : `<div class="field"><label class="field-label">Dias da semana</label><div style="display:flex; flex-wrap:wrap; gap:6px;">${wdChips}</div></div>
                <div class="field"><label class="field-label">Horários que serão enviados <span style="font-weight:400; text-transform:none; letter-spacing:0;">(toque para marcar/desmarcar)</span></label>${dayRows || `<div class="gab-empty">Nenhum dia marcado.</div>`}</div>
@@ -3294,7 +3370,7 @@ function renderGabShareModal() {
   shown.width = cv.width; shown.height = cv.height; shown.getContext("2d").drawImage(cv, 0, 0);
   shown.style.width = "100%"; shown.style.maxWidth = "420px";
   const curText = () => box.querySelector("#sh-text").value;
-  const fname = `horarios-gabinete-${formatDate(new Date())}.png`;
+  const fname = `${GK.shareFile}-${formatDate(new Date())}.png`;
   const imgFile = async () => new File([await gabCanvasBlob(cv)], fname, { type: "image/png" });
   box.querySelector("#sh-copy-text").addEventListener("click", async () => showToast((await gabCopyText(curText())) ? "Texto copiado" : "Não foi possível copiar", "success"));
   box.querySelector("#sh-copy-img").addEventListener("click", async () => {
@@ -3331,10 +3407,10 @@ function gabConfirmText(g) {
   return [
     `Olá, ${g.person || ""}! A paz do Senhor! 🙏`,
     "",
-    `Confirmamos o seu atendimento no *Gabinete Pastoral* com ${g.pastor || gabLeader()}:`,
+    GK.confirmLead(g.pastor || gabLeader()),
     `📅 ${dateTxt}`,
     `🕐 ${formatTime(g.time)}`,
-    `📍 ${CFG.churchName}`,
+    `📍 ${g.address ? g.address : CFG.churchName}`,
     "",
     "Se precisar remarcar, por favor nos avise com antecedência. Deus abençoe!",
   ].join("\n");
@@ -3352,9 +3428,9 @@ function gabConfirmCanvas(g) {
   x.fillStyle = GOLD; x.fillRect(0, 360, W, 8);
   x.textAlign = "center"; x.textBaseline = "alphabetic";
   x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText(String(CFG.churchName).toUpperCase(), W / 2, 84);
-  x.fillStyle = "#fff"; x.font = font("700", 74); x.fillText("Atendimento", W / 2, 190);
-  x.fillText("confirmado", W / 2, 275);
-  x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText("GABINETE PASTORAL", W / 2, 330);
+  x.fillStyle = "#fff"; x.font = font("700", 74); x.fillText(GK.confirmHead[0], W / 2, 190);
+  x.fillText(GK.confirmHead[1], W / 2, 275);
+  x.fillStyle = GOLDL; x.font = font("600", 28); x.fillText(GK.confirmSub, W / 2, 330);
   // pessoa
   const person = g.person || "";
   x.fillStyle = "#7a6a35"; x.font = font("600", 28); x.fillText("PARA", W / 2, 440);
@@ -3377,7 +3453,8 @@ function gabConfirmCanvas(g) {
   const who = g.pastor || gabLeader();
   x.fillStyle = "#7a6a35"; x.font = font("600", 26); x.fillText("COM", W / 2, 980);
   const wsz = fit(who, W - 160, "700", 46); x.fillStyle = NAVY; x.font = font("700", wsz); x.fillText(who, W / 2, 1036);
-  const lsz = fit(CFG.churchName, W - 160, "500", 34); x.fillStyle = "#555"; x.font = font("500", lsz); x.fillText(CFG.churchName, W / 2, 1086);
+  const place = g.address ? g.address : CFG.churchName;
+  const lsz = fit(place, W - 160, "500", 34); x.fillStyle = "#555"; x.font = font("500", lsz); x.fillText(place, W / 2, 1086);
   x.fillStyle = NAVY; x.font = font("600", 28);
   x.fillText("Se precisar remarcar, avise-nos com antecedência.", W / 2, 1170);
   x.fillStyle = GOLD; x.font = font("600", 26); x.fillText("Deus abençoe!", W / 2, 1210);
@@ -3393,7 +3470,7 @@ function renderGabMsgModal() {
       <div class="modal" onclick="event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-block">
-            <div class="modal-eyebrow">Gabinete pastoral</div>
+            <div class="modal-eyebrow">${GK.label}</div>
             <div class="modal-title">Enviar confirmação</div>
           </div>
           <button class="modal-close" data-close-gm><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
@@ -3416,7 +3493,7 @@ function renderGabMsgModal() {
   box.querySelectorAll("[data-close-gm]").forEach(el => el.addEventListener("click", () => { state.gabMsgOpen = null; renderGabMsgModal(); }));
   const gcv = gabConfirmCanvas(g);
   { const sh = box.querySelector("#gm-canvas"); sh.width = gcv.width; sh.height = gcv.height; sh.getContext("2d").drawImage(gcv, 0, 0); }
-  const gname = `confirmacao-gabinete-${g.date}.png`;
+  const gname = `${GK.confirmFile}-${g.date}.png`;
   box.querySelector("#gm-copy-img").addEventListener("click", async () => {
     try { const b = await gabCanvasBlob(gcv); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); showToast("Imagem copiada — cole na conversa (Ctrl+V)", "success"); }
     catch (_) { showToast("Este navegador não copia imagem. Use “Baixar imagem”.", "error"); }
@@ -3456,7 +3533,7 @@ function buildGabPastorOptions(currentValue) {
   };
   if (leader) add(leader, `${leader} (pastor dirigente)`);
   state.people
-    .filter(p => p.gabPastor)
+    .filter(p => p[GK.flag])
     .forEach(p => add(p.name));
   // Valor antigo que não está na lista (ex.: cadastro mudou): mantém para não perder o registro
   if (current && !seen.has(masterKey(current))) add(current, `${current} (fora da lista)`);
@@ -3527,7 +3604,7 @@ function renderGabListModal() {
   if (!state.gabListOpen || !canViewGab()) { box.innerHTML = ""; return; }
   const today = formatDate(new Date());
   const tab = state.gabListTab === "past" ? "past" : "next";
-  const all = state.gabinetes.filter(g => g.date)
+  const all = gabList().filter(g => g.date)
     .sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
   const list = tab === "past" ? all.filter(g => g.date < today).reverse() : all.filter(g => g.date >= today);
   const editable = canEditGab();
@@ -3541,6 +3618,7 @@ function renderGabListModal() {
         <div class="gab-main">
           <div class="gab-person">${escapeHtml(g.person || "(sem nome)")}</div>
           ${g.pastor ? `<div class="gab-sub">${escapeHtml(g.pastor)}</div>` : ""}
+          ${g.address ? `<div class="gab-sub">📍 ${escapeHtml(g.address)}</div>` : ""}
         </div>
         ${editable ? `<div class="gab-actions">
           <button type="button" class="gab-icon-btn" data-gab-msg="${g.id}" title="Enviar confirmação (WhatsApp)"><svg viewBox="0 0 24 24" width="16" height="16" fill="#25D366" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg></button>
@@ -3551,11 +3629,11 @@ function renderGabListModal() {
   }).join("");
   box.innerHTML = `
     <div class="overlay" data-close-gab-list>
-      <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal ${GK.id === "vis" ? "vis-theme" : ""}" onclick="event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-block">
-            <div class="modal-eyebrow">Atendimento pastoral</div>
-            <div class="modal-title">Gabinetes</div>
+            <div class="modal-eyebrow">${GK.listEyebrow}</div>
+            <div class="modal-title">${GK.plural}</div>
           </div>
           <button class="modal-close" data-close-gab-list>
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -3567,13 +3645,13 @@ function renderGabListModal() {
               <button type="button" class="vm-btn ${tab === "next" ? "active" : ""}" data-gab-tab="next">Próximos</button>
               <button type="button" class="vm-btn ${tab === "past" ? "active" : ""}" data-gab-tab="past">Anteriores</button>
             </div>
-            ${editable ? `<button type="button" class="gab-add-btn" data-gab-add="${today}">+ Agendar</button>` : ""}
+            ${editable ? `<button type="button" class="gab-add-btn" data-gab-add="${today}" data-kind="${GK.id}">+ Agendar</button>` : ""}
           </div>
           ${editable ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin: 0 0 10px;">
-            <button type="button" class="btn btn-secondary" data-gab-avail style="padding:7px 12px; font-size:13px;">Horários de atendimento</button>
+            <button type="button" class="btn btn-secondary" data-gab-avail style="padding:7px 12px; font-size:13px;">${GK.availBtn}</button>
             <button type="button" class="btn btn-secondary" data-gab-share style="padding:7px 12px; font-size:13px;">Enviar horários (WhatsApp)</button>
           </div>` : ""}
-          ${list.length ? rows : `<div class="gab-empty" style="padding: 14px 0;">${tab === "past" ? "Nenhum gabinete anterior." : "Nenhum gabinete agendado."}</div>`}
+          ${list.length ? rows : `<div class="gab-empty" style="padding: 14px 0;">${tab === "past" ? GK.emptyPast : GK.emptyNext}</div>`}
         </div>
       </div>
     </div>`;
@@ -3597,11 +3675,11 @@ function renderGabModal() {
   const dateLabel = g.date ? parseDate(g.date).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
   box.innerHTML = `
     <div class="overlay" data-close-gab-modal>
-      <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal ${GK.id === "vis" ? "vis-theme" : ""}" onclick="event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-block">
-            <div class="modal-eyebrow">Gabinete pastoral</div>
-            <div class="modal-title">${isNew ? "Agendar atendimento" : "Editar atendimento"}</div>
+            <div class="modal-eyebrow">${GK.label}</div>
+            <div class="modal-title">${isNew ? GK.formNew : GK.formEdit}</div>
             ${dateLabel ? `<div class="modal-meta" style="text-transform: capitalize;">${escapeHtml(dateLabel)}</div>` : ""}
           </div>
           <button class="modal-close" data-close-gab-modal>
@@ -3621,9 +3699,13 @@ function renderGabModal() {
           </div>
           <div id="gab-slots" class="field" style="margin-top:-4px;"></div>
           <div class="field">
-            <label class="field-label" for="gab-person">Pessoa / família atendida</label>
-            <input id="gab-person" class="input" type="text" value="${escapeHtml(g.person)}" placeholder="Nome de quem será atendido" autocomplete="off">
+            <label class="field-label" for="gab-person">${GK.personLbl}</label>
+            <input id="gab-person" class="input" type="text" value="${escapeHtml(g.person)}" placeholder="${GK.personPh}" autocomplete="off">
           </div>
+          ${GK.id === "vis" ? `<div class="field">
+            <label class="field-label" for="gab-address">Endereço da visita (opcional)</label>
+            <input id="gab-address" class="input" type="text" value="${escapeHtml(g.address || "")}" placeholder="Rua, número, bairro" autocomplete="off">
+          </div>` : ""}
           <div class="field">
             <label class="field-label" for="gab-phone">WhatsApp (opcional)</label>
             <input id="gab-phone" class="input" type="tel" inputmode="tel" value="${escapeHtml(g.phone)}" placeholder="(61) 99999-9999" autocomplete="off">
@@ -3631,7 +3713,7 @@ function renderGabModal() {
           <div class="field">
             <label class="field-label" for="gab-pastor">Pastor(a) responsável</label>
             <select id="gab-pastor" class="select">${buildGabPastorOptions(g.pastor)}</select>
-            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">Padrão: pastor dirigente. A lista mostra os(as) pastores(as) marcados(as) como “Pastor(a) que atende gabinete” em Participantes.</div>
+            <div class="field-hint" style="margin-top:6px; color: var(--muted); font-size: 12px;">${GK.pastorHint}</div>
           </div>
           <div class="field">
             <label class="field-label" for="gab-notes">Observações (privadas)</label>
@@ -3660,9 +3742,10 @@ function renderGabModal() {
       phone:  $("#gab-phone").value.trim(),
       notes:  $("#gab-notes").value.trim(),
     };
+    if (GK.id === "vis") data.address = ($("#gab-address")?.value || "").trim();
     if (!data.date) { showToast("Informe a data", "error"); return; }
     if (!data.time) { showToast("Informe o horário", "error"); return; }
-    if (!data.person) { showToast("Informe quem será atendido", "error"); return; }
+    if (!data.person) { showToast(GK.personErr, "error"); return; }
     const btn = $("#gab-save"); if (btn) btn.disabled = true;
     const ok = await saveGab(g.mode === "edit" ? g.id : null, data);
     if (ok) {
@@ -4617,10 +4700,10 @@ function userItemHtml(u) {
       ${roleBadge}
       <select class="user-gab-select" data-user-uid="${u.uid}" ${(u.role === 'admin' || u.role === 'pending') ? 'disabled' : ''} title="Acesso aos gabinetes pastorais" style="padding:6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--paper); font-size: 12px;">
         ${u.role === 'admin'
-          ? `<option selected>Gabinetes: edita (admin)</option>`
-          : `<option value="none" ${(u.gabinetes !== 'view' && u.gabinetes !== 'edit') ? 'selected' : ''}>Gabinetes: não visualiza</option>
-             <option value="view" ${u.gabinetes === 'view' ? 'selected' : ''}>Gabinetes: visualiza</option>
-             <option value="edit" ${u.gabinetes === 'edit' ? 'selected' : ''}>Gabinetes: edita</option>`}
+          ? `<option selected>Gabinetes e Visitas: edita (admin)</option>`
+          : `<option value="none" ${(u.gabinetes !== 'view' && u.gabinetes !== 'edit') ? 'selected' : ''}>Gabinetes e Visitas: não visualiza</option>
+             <option value="view" ${u.gabinetes === 'view' ? 'selected' : ''}>Gabinetes e Visitas: visualiza</option>
+             <option value="edit" ${u.gabinetes === 'edit' ? 'selected' : ''}>Gabinetes e Visitas: edita</option>`}
       </select>
       <select class="user-role-select" data-user-uid="${u.uid}" ${isMe ? 'disabled' : ''} style="padding:6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--paper); font-size: 12px;">
         <option value="pending" ${u.role === 'pending' ? 'selected' : ''}>Pendente</option>
@@ -4650,6 +4733,10 @@ function personItemHtml(person) {
           <input type="checkbox" data-edit-gab ${person.gabPastor ? "checked" : ""}>
           <span>Pastor(a) que atende gabinete</span>
         </label>
+        <label class="field-checkbox" style="margin: 0; padding: 0 4px; font-size: 12px;">
+          <input type="checkbox" data-edit-vis ${person.visPastor ? "checked" : ""}>
+          <span>Pastor(a) que faz visitas</span>
+        </label>
         <div class="settings-item-actions">
           <button class="settings-icon-btn primary" data-save-edit data-type="people" data-old="${escapeHtml(person.name)}" title="Salvar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
@@ -4666,6 +4753,9 @@ function personItemHtml(person) {
   const gabBadge = person.gabPastor
     ? `<span class="guest-tag" style="margin-left: 4px; background: var(--navy); color: #fff;">Atende gabinete</span>`
     : "";
+  const visBadge = person.visPastor
+    ? `<span class="guest-tag" style="margin-left: 4px; background: #1F7A6B; color: #fff;">Faz visitas</span>`
+    : "";
   const pinBadge = person.isPinned
     ? `<span class="pin-badge" title="Fixado no topo">📌</span>`
     : "";
@@ -4679,7 +4769,7 @@ function personItemHtml(person) {
     <div class="settings-item">
       ${avatar}
       ${pinBadge}
-      <span class="settings-item-name">${escapeHtml(person.name)}${guestBadge}${gabBadge}</span>
+      <span class="settings-item-name">${escapeHtml(person.name)}${guestBadge}${gabBadge}${visBadge}</span>
       <div class="settings-item-actions">
         <button class="settings-icon-btn" data-photo-person data-value="${escapeHtml(person.name)}" title="${hasPhoto ? 'Trocar foto' : 'Adicionar foto'}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
@@ -4872,6 +4962,8 @@ function bindSettingsHandlers() {
         if (!ok) { showToast("Nome inválido ou já existente", "error"); return; }
         if (guestInp) await setPersonGuest(newName, guestInp.checked);
         if (gabInp) await setPersonGab(newName, gabInp.checked);
+        const visInp = container.querySelector("[data-edit-vis]");
+        if (visInp) await setPersonVis(newName, visInp.checked);
       } else {
         const ok = renameLocation(oldName, newName);
         if (!ok) { showToast("Nome inválido ou já existente", "error"); return; }
@@ -6757,8 +6849,16 @@ $(".leadership")?.addEventListener("click", () => {
   renderLeadersModal();
 });
 
+$("#vis-list-btn")?.addEventListener("click", () => {
+  if (!canViewGab()) return;
+  GK = GKINDS.vis;
+  state.gabListOpen = true;
+  state.gabListTab = "next";
+  renderGabListModal();
+});
 $("#gab-list-btn")?.addEventListener("click", () => {
   if (!canViewGab()) return;
+  GK = GKINDS.gab;
   state.gabListOpen = true;
   state.gabListTab = "next";
   renderGabListModal();
