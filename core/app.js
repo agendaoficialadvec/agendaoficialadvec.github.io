@@ -530,6 +530,7 @@ const state = {
   locations: [],
   ministryLabels: {},
   customMinistries: {},      // { key: { label, color, text } } — tipos cadastrados pelo admin
+  dayNotices: {},            // { "YYYY-MM-DD": { noService: true, reason } } — vem de monthlyNotices (id "dia-YYYY-MM-DD")
   monthlyNotices: {},        // { "YYYY-MM": { biblicalReading, prayerMotives, monthVerse, verseReference } }
   specialPeriods: [],        // [{ id, name, startDate, endDate, bgColor, textColor }]
   siteConfig: {},            // identidade do cabeçalho (config/site no Firestore) — ver SITE_CONFIG_DEFAULTS
@@ -604,6 +605,7 @@ onAuthStateChanged(fbAuth, async (user) => {
     state.customMinistries = {};
     state.specialPeriods = [];
     state.monthlyNotices = {};
+    state.dayNotices = {};
     state.siteConfig = {};
     state.recurringSeries = [];
     state.noPreacherTypes = new Set();
@@ -813,7 +815,12 @@ function initFirestoreListeners() {
   firestoreUnsubscribers.push(
     onSnapshot(collection(fbDb, "monthlyNotices"), (snap) => {
       state.monthlyNotices = {};
-      snap.docs.forEach(d => { state.monthlyNotices[d.id] = d.data(); });
+      state.dayNotices = {};
+      snap.docs.forEach(d => {
+        state.monthlyNotices[d.id] = d.data();
+        // Avisos "Hoje não haverá Culto/Evento": docs com id "dia-YYYY-MM-DD" (mesma coleção, sem mudar regras)
+        if (d.id.startsWith("dia-")) state.dayNotices[d.id.slice(4)] = d.data();
+      });
       render();
     }, errOnSnapshot("monthlyNotices"))
   );
@@ -1952,6 +1959,54 @@ async function saveMonthlyNotice(year, month0, data) {
   } catch (err) { showToast("Erro: " + err.message, "error"); }
 }
 
+// ─── Aviso do dia: "Hoje não haverá Culto/Evento" (+ motivo opcional) ───
+const NOSERVICE_TEXT = "Hoje não haverá Culto/Evento";
+function getDayNotice(dateStr) {
+  const n = state.dayNotices && state.dayNotices[dateStr];
+  return n && n.noService ? n : null;
+}
+function noServiceHtml(dateStr, cls = "") {
+  const n = getDayNotice(dateStr);
+  if (!n) return "";
+  const reason = (n.reason || "").trim();
+  return `<div class="noservice ${cls}" title="${escapeHtml(NOSERVICE_TEXT + (reason ? " — " + reason : ""))}">
+    <div class="noservice-title">${escapeHtml(NOSERVICE_TEXT)}</div>
+    ${reason ? `<div class="noservice-reason">${escapeHtml(reason)}</div>` : ""}
+  </div>`;
+}
+async function saveDayNotice(dateStr, reason) {
+  if (!canEdit()) { showToast("Sem permissão", "error"); return false; }
+  try {
+    await setDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr), {
+      noService: true, reason: (reason || "").trim(), date: dateStr,
+      updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null,
+    });
+    showToast("Aviso do dia salvo", "success");
+    return true;
+  } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
+}
+async function removeDayNotice(dateStr) {
+  if (!canEdit()) { showToast("Sem permissão", "error"); return false; }
+  try {
+    await deleteDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr));
+    showToast("Aviso do dia removido", "success");
+    return true;
+  } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
+}
+function dayNoticeEditorHtml(dateStr) {
+  if (!canEdit()) return "";
+  const n = getDayNotice(dateStr);
+  return `<div class="noservice-editor">
+    <div class="noservice-editor-title">Aviso do dia</div>
+    <input type="text" id="noservice-reason" class="input" maxlength="120" placeholder="Motivo (opcional) — ex.: Feriado, Viagem pastoral"
+      value="${escapeHtml(n ? (n.reason || "") : "")}">
+    <div class="noservice-editor-actions">
+      <button type="button" class="btn btn-secondary" id="noservice-save">${n ? "Salvar motivo" : NOSERVICE_TEXT}</button>
+      ${n ? `<button type="button" class="btn btn-secondary" id="noservice-remove">Remover aviso</button>` : ""}
+    </div>
+  </div>`;
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // UI HELPERS
 // ════════════════════════════════════════════════════════════════════════════
@@ -2279,7 +2334,7 @@ function renderCalendar() {
     ).join("");
 
     return `
-      <button class="day ${day.isCurrentMonth ? "" : "outside"} ${isInactive ? "inactive" : ""} ${evs.length > 0 ? "has-events" : ""}" data-date="${day.dateStr}" ${isInactive ? "disabled" : ""}>
+      <button class="day ${day.isCurrentMonth ? "" : "outside"} ${isInactive ? "inactive" : ""} ${evs.length > 0 ? "has-events" : ""} ${!isInactive && getDayNotice(day.dateStr) ? "has-noservice" : ""}" data-date="${day.dateStr}" ${isInactive ? "disabled" : ""}>
         <div class="day-header">
           <span class="day-name">
             <span class="day-name-short">${DAY_NAMES_SHORT[dow]}</span>
@@ -2295,6 +2350,7 @@ function renderCalendar() {
         ${gabs.length > 0 ? `<div class="day-gab-lines">${gabs.slice(0, 3).map(g => `<div class="gab-line" title="Gabinete — ${escapeHtml(g.person || "")}">${GAB_ICON}<span>${g.time ? escapeHtml(formatTime(g.time)) + " " : ""}${escapeHtml(g.person || "Gabinete")}</span></div>`).join("")}${gabs.length > 3 ? `<div class="gab-line"><span>+ ${gabs.length - 3} gabinete${gabs.length - 3 > 1 ? "s" : ""}</span></div>` : ""}</div>` : ""}
         <div class="dots">${dotsHtml}</div>
         ${periodsHtml}
+        ${isInactive ? "" : noServiceHtml(day.dateStr)}
       </button>
     `;
   }).join("");
@@ -2360,7 +2416,7 @@ function renderWeekView(customDates) {
     ).join("");
 
     return `
-      <section class="week-day ${evs.length > 0 ? "has-events" : ""} ${isInactive ? "inactive" : ""} ${isLastOfWeek ? "week-day--last" : ""}">
+      <section class="week-day ${evs.length > 0 ? "has-events" : ""} ${isInactive ? "inactive" : ""} ${isLastOfWeek ? "week-day--last" : ""} ${!isInactive && getDayNotice(day.dateStr) ? "has-noservice" : ""}">
         <header class="week-day-header">
           <div>
             <div class="week-day-eyebrow">${dayName}</div>
@@ -2369,6 +2425,7 @@ function renderWeekView(customDates) {
           ${evs.length > 0 ? `<div class="week-day-count">${evs.length} ${evs.length === 1 ? "evento" : "eventos"}</div>` : ""}
         </header>
         <div class="week-day-body">
+          ${isInactive ? "" : noServiceHtml(day.dateStr, "noservice-week")}
           ${bodyHtml}
           ${isInactive ? "" : gabSectionHtml(day.dateStr)}
           ${isInactive ? "" : cancelledBoxHtml(day.dateStr)}
@@ -2552,7 +2609,7 @@ function renderDayModal() {
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
-        <div class="modal-body">${eventsHtml}${gabSectionHtml(state.selectedDay)}${cancelledBoxHtml(state.selectedDay)}</div>
+        <div class="modal-body">${noServiceHtml(state.selectedDay, "noservice-modal")}${eventsHtml}${gabSectionHtml(state.selectedDay)}${cancelledBoxHtml(state.selectedDay)}${dayNoticeEditorHtml(state.selectedDay)}</div>
         <div class="modal-footer">
           ${canEdit() ? `<button id="add-event-day" class="btn btn-primary">
             <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -2578,6 +2635,12 @@ function renderDayModal() {
   bindEventCardHandlers($("#day-modal-container"));
   bindRestoreHandlers($("#day-modal-container"));
   bindGabHandlers($("#day-modal-container"));
+  $("#noservice-save")?.addEventListener("click", async () => {
+    await saveDayNotice(state.selectedDay, $("#noservice-reason")?.value || "");
+  });
+  $("#noservice-remove")?.addEventListener("click", async () => {
+    await removeDayNotice(state.selectedDay);
+  });
 }
 
 // ─── Eventos fixos cancelados: listar e restaurar ───
@@ -6142,7 +6205,8 @@ function buildWeeklyProgramHtml() {
   // Programação da semana — 1 bloco por dia. Mostra o dia se há eventos OU se há período especial ativo.
   const dowBlocks = eventsByDay.map(({ date, dateStr, events }) => {
     const periods = getSpecialPeriodsForDate(dateStr);
-    if (!events.length && periods.length === 0) return "";
+    const dayNotice = getDayNotice(dateStr);
+    if (!events.length && periods.length === 0 && !dayNotice) return "";
     const dowName = DOW_LABEL_FULL[date.getDay()];
     const dayNum = date.getDate();
     const monthShort = MONTH_SHORT_LIST[date.getMonth()];
@@ -6162,7 +6226,10 @@ function buildWeeklyProgramHtml() {
     const periodLis = periods.map(p =>
       `<li class="period-li"><span class="period-chip" style="background: #C9A14A; color: #0B3A5B;">${escapeHtml(p.name)}</span></li>`
     ).join("");
-    const allRows = rows + periodLis;
+    const noServLi = dayNotice
+      ? `<li style="list-style:none;margin-left:-18px;"><span style="display:inline-block;background:#000;color:#ff2a2a;font-weight:700;padding:3px 10px;border-radius:4px;">${escapeHtml(NOSERVICE_TEXT)}</span>${(dayNotice.reason || "").trim() ? ` <em>— ${escapeHtml(dayNotice.reason.trim())}</em>` : ""}</li>`
+      : "";
+    const allRows = noServLi + rows + periodLis;
     const body = allRows ? `<ul class="dow-events">${allRows}</ul>` : '';
     return `
       <div class="dow-block">
