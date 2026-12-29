@@ -530,6 +530,7 @@ const state = {
   locations: [],
   ministryLabels: {},
   customMinistries: {},      // { key: { label, color, text } } — tipos cadastrados pelo admin
+  dayNoticeUI: null,         // painel 'Aviso do dia' no modal: null | menu | none | other | askcancel
   dayNotices: {},            // { "YYYY-MM-DD": { noService: true, reason } } — vem de monthlyNotices (id "dia-YYYY-MM-DD")
   monthlyNotices: {},        // { "YYYY-MM": { biblicalReading, prayerMotives, monthVerse, verseReference } }
   specialPeriods: [],        // [{ id, name, startDate, endDate, bgColor, textColor }]
@@ -1959,11 +1960,16 @@ async function saveMonthlyNotice(year, month0, data) {
   } catch (err) { showToast("Erro: " + err.message, "error"); }
 }
 
-// ─── Aviso do dia: "Hoje não haverá Culto/Evento" (+ motivo opcional) ───
-const NOSERVICE_TEXT = "Hoje não haverá Culto/Evento";
+// ─── Aviso do dia: "Não haverá Culto/Evento" (+ motivo) e "Outros" (avisos diversos) ───
+// Guardado em monthlyNotices/dia-YYYY-MM-DD = { noService, reason, others: [texto, ...] }
+const NOSERVICE_TEXT = "Não haverá Culto/Evento";
 function getDayNotice(dateStr) {
   const n = state.dayNotices && state.dayNotices[dateStr];
   return n && n.noService ? n : null;
+}
+function getDayOthers(dateStr) {
+  const n = state.dayNotices && state.dayNotices[dateStr];
+  return n && Array.isArray(n.others) ? n.others.filter(t => String(t || "").trim()) : [];
 }
 function noServiceHtml(dateStr, cls = "") {
   const n = getDayNotice(dateStr);
@@ -1974,37 +1980,136 @@ function noServiceHtml(dateStr, cls = "") {
     ${reason ? `<div class="noservice-reason">${escapeHtml(reason)}</div>` : ""}
   </div>`;
 }
-async function saveDayNotice(dateStr, reason) {
+function dayOthersHtml(dateStr, cls = "") {
+  const list = getDayOthers(dateStr);
+  if (!list.length) return "";
+  return `<div class="dayother-wrap ${cls}">${list.map(t => `<div class="dayother" title="${escapeHtml(t)}">${escapeHtml(t)}</div>`).join("")}</div>`;
+}
+// Grava o doc do dia combinando o que já existe; sem nada ativo, remove o doc.
+async function writeDayNotice(dateStr, patch, okMsg) {
   if (!canEdit()) { showToast("Sem permissão", "error"); return false; }
+  const cur = (state.dayNotices && state.dayNotices[dateStr]) || {};
+  const next = {
+    noService: !!cur.noService, reason: cur.reason || "",
+    others: Array.isArray(cur.others) ? cur.others.slice() : [],
+    ...patch,
+  };
   try {
-    await setDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr), {
-      noService: true, reason: (reason || "").trim(), date: dateStr,
-      updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null,
-    });
-    showToast("Aviso do dia salvo", "success");
+    if (!next.noService && next.others.length === 0) {
+      await deleteDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr));
+    } else {
+      await setDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr), {
+        noService: next.noService, reason: next.noService ? (next.reason || "").trim() : "",
+        others: next.others, date: dateStr,
+        updatedAt: serverTimestamp(), updatedBy: state.auth.user?.uid || null,
+      });
+    }
+    if (okMsg) showToast(okMsg, "success");
     return true;
   } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
 }
-async function removeDayNotice(dateStr) {
-  if (!canEdit()) { showToast("Sem permissão", "error"); return false; }
+// Cancela todos os eventos do dia: fixos viram "cancelados" (podem ser restaurados); avulsos são excluídos.
+async function cancelAllEventsOfDay(dateStr) {
+  if (!canEdit()) { showToast("Sem permissão", "error"); return 0; }
+  const evs = getEventsForDate(dateStr);
   try {
-    await deleteDoc(doc(fbDb, "monthlyNotices", "dia-" + dateStr));
-    showToast("Aviso do dia removido", "success");
-    return true;
-  } catch (err) { showToast("Erro: " + err.message, "error"); return false; }
+    await Promise.all(evs.map(e => e.isRecurring
+      ? setDoc(doc(fbDb, "cancelled", e.slotId), { cancelledAt: serverTimestamp(), cancelledBy: state.auth.user?.uid || null })
+      : deleteDoc(doc(fbDb, "events", e.id))));
+    showToast(`${evs.length} ${evs.length === 1 ? "evento cancelado" : "eventos cancelados"}`, "success");
+    return evs.length;
+  } catch (err) { showToast("Erro: " + err.message, "error"); return 0; }
 }
+const NSV_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-sm"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
 function dayNoticeEditorHtml(dateStr) {
   if (!canEdit()) return "";
+  const ui = state.dayNoticeUI;
   const n = getDayNotice(dateStr);
-  return `<div class="noservice-editor">
-    <div class="noservice-editor-title">Aviso do dia</div>
-    <input type="text" id="noservice-reason" class="input" maxlength="120" placeholder="Motivo (opcional) — ex.: Feriado, Viagem pastoral"
-      value="${escapeHtml(n ? (n.reason || "") : "")}">
-    <div class="noservice-editor-actions">
-      <button type="button" class="btn btn-secondary" id="noservice-save">${n ? "Salvar motivo" : NOSERVICE_TEXT}</button>
-      ${n ? `<button type="button" class="btn btn-secondary" id="noservice-remove">Remover aviso</button>` : ""}
-    </div>
-  </div>`;
+  const others = getDayOthers(dateStr);
+  if (!ui) {
+    return `<div class="noservice-editor"><button type="button" class="btn btn-secondary nsv-open" id="nsv-open">${NSV_ICON} Aviso do dia</button></div>`;
+  }
+  const head = `<div class="noservice-editor-title">Aviso do dia</div>`;
+  if (ui === "menu") {
+    return `<div class="noservice-editor">${head}
+      <div class="noservice-editor-actions">
+        <button type="button" class="btn btn-secondary nsv-none" id="nsv-choose-none">${NOSERVICE_TEXT}</button>
+        <button type="button" class="btn btn-secondary" id="nsv-choose-other">Outros</button>
+        <button type="button" class="btn btn-secondary" id="nsv-back">Fechar</button>
+      </div></div>`;
+  }
+  if (ui === "none") {
+    return `<div class="noservice-editor">${head}
+      <div class="nsv-sub">${NOSERVICE_TEXT}</div>
+      <input type="text" id="nsv-reason" class="input" maxlength="120" placeholder="Motivo (opcional) — ex.: Feriado, Viagem pastoral" value="${escapeHtml(n ? (n.reason || "") : "")}">
+      <div class="noservice-editor-actions">
+        <button type="button" class="btn btn-secondary nsv-none" id="nsv-save-none">${n ? "Salvar motivo" : "Salvar aviso"}</button>
+        ${n ? `<button type="button" class="btn btn-secondary" id="nsv-remove-none">Remover aviso</button>` : ""}
+        <button type="button" class="btn btn-secondary" id="nsv-menu">Voltar</button>
+      </div></div>`;
+  }
+  if (ui === "other") {
+    return `<div class="noservice-editor">${head}
+      <div class="nsv-sub">Outros avisos do dia</div>
+      ${others.length ? `<div class="nsv-others">${others.map((t, i) => `<div class="nsv-other-row"><span>${escapeHtml(t)}</span><button type="button" class="nsv-other-rm" data-nsv-rm="${i}" title="Remover">✕</button></div>`).join("")}</div>` : ""}
+      <input type="text" id="nsv-other-text" class="input" maxlength="160" placeholder="Digite o aviso — ex.: Culto transferido para sábado 19h">
+      <div class="noservice-editor-actions">
+        <button type="button" class="btn btn-secondary nsv-add" id="nsv-add-other">Adicionar aviso</button>
+        <button type="button" class="btn btn-secondary" id="nsv-menu">Voltar</button>
+      </div></div>`;
+  }
+  if (ui === "askcancel") {
+    const evs = getEventsForDate(dateStr);
+    const hasManual = evs.some(e => !e.isRecurring);
+    return `<div class="noservice-editor">${head}
+      <div class="nsv-sub">Cancelar os eventos deste dia?</div>
+      <div class="nsv-ask">Há ${evs.length} ${evs.length === 1 ? "evento agendado" : "eventos agendados"} neste dia:
+        <ul>${evs.map(e => `<li>${e.time ? escapeHtml(formatTime(e.time)) + " — " : ""}${escapeHtml(e.title)}</li>`).join("")}</ul>
+        <small>Os cultos fixos podem ser restaurados depois${hasManual ? "; os eventos avulsos serão excluídos" : ""}.</small>
+      </div>
+      <div class="noservice-editor-actions">
+        <button type="button" class="btn btn-secondary nsv-none" id="nsv-cancel-yes">Sim, cancelar eventos</button>
+        <button type="button" class="btn btn-secondary" id="nsv-cancel-no">Não, manter</button>
+      </div></div>`;
+  }
+  return "";
+}
+function bindDayNoticeHandlers(root) {
+  const d = state.selectedDay;
+  const go = (ui) => { state.dayNoticeUI = ui; renderDayModal(); };
+  root.querySelector("#nsv-open")?.addEventListener("click", () => go("menu"));
+  root.querySelector("#nsv-back")?.addEventListener("click", () => go(null));
+  root.querySelectorAll("#nsv-menu").forEach(el => el.addEventListener("click", () => go("menu")));
+  root.querySelector("#nsv-choose-none")?.addEventListener("click", () => go("none"));
+  root.querySelector("#nsv-choose-other")?.addEventListener("click", () => go("other"));
+  root.querySelector("#nsv-save-none")?.addEventListener("click", async () => {
+    const reason = root.querySelector("#nsv-reason")?.value || "";
+    const had = !!getDayNotice(d);
+    const ok = await writeDayNotice(d, { noService: true, reason }, "Aviso do dia salvo");
+    if (!ok) return;
+    // Pergunta se cancela os eventos agendados (somente quando o aviso é novo e há eventos)
+    if (!had && getEventsForDate(d).length > 0) go("askcancel"); else go(null);
+  });
+  root.querySelector("#nsv-remove-none")?.addEventListener("click", async () => {
+    if (await writeDayNotice(d, { noService: false, reason: "" }, "Aviso removido")) go(null);
+  });
+  const addOther = async () => {
+    const inp = root.querySelector("#nsv-other-text");
+    const t = (inp?.value || "").trim();
+    if (!t) { inp?.focus(); return; }
+    await writeDayNotice(d, { others: [...getDayOthers(d), t] }, "Aviso adicionado");
+    state.dayNoticeUI = "other"; renderDayModal();
+    setTimeout(() => $("#nsv-other-text")?.focus(), 30);
+  };
+  root.querySelector("#nsv-add-other")?.addEventListener("click", addOther);
+  root.querySelector("#nsv-other-text")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } });
+  root.querySelectorAll("[data-nsv-rm]").forEach(el => el.addEventListener("click", async () => {
+    const list = getDayOthers(d); list.splice(Number(el.dataset.nsvRm), 1);
+    await writeDayNotice(d, { others: list }, "Aviso removido");
+    state.dayNoticeUI = "other"; renderDayModal();
+  }));
+  root.querySelector("#nsv-cancel-yes")?.addEventListener("click", async () => { await cancelAllEventsOfDay(d); go(null); });
+  root.querySelector("#nsv-cancel-no")?.addEventListener("click", () => go(null));
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -2350,6 +2455,7 @@ function renderCalendar() {
         ${gabs.length > 0 ? `<div class="day-gab-lines">${gabs.slice(0, 3).map(g => `<div class="gab-line" title="Gabinete — ${escapeHtml(g.person || "")}">${GAB_ICON}<span>${g.time ? escapeHtml(formatTime(g.time)) + " " : ""}${escapeHtml(g.person || "Gabinete")}</span></div>`).join("")}${gabs.length > 3 ? `<div class="gab-line"><span>+ ${gabs.length - 3} gabinete${gabs.length - 3 > 1 ? "s" : ""}</span></div>` : ""}</div>` : ""}
         <div class="dots">${dotsHtml}</div>
         ${periodsHtml}
+        ${isInactive ? "" : dayOthersHtml(day.dateStr)}
         ${isInactive ? "" : noServiceHtml(day.dateStr)}
       </button>
     `;
@@ -2358,6 +2464,7 @@ function renderCalendar() {
   container.querySelectorAll(".day:not([disabled])").forEach((el) => {
     el.addEventListener("click", () => {
       state.selectedDay = el.dataset.date;
+      state.dayNoticeUI = null;
       renderDayModal();
     });
   });
@@ -2426,6 +2533,7 @@ function renderWeekView(customDates) {
         </header>
         <div class="week-day-body">
           ${isInactive ? "" : noServiceHtml(day.dateStr, "noservice-week")}
+          ${isInactive ? "" : dayOthersHtml(day.dateStr, "dayother-week")}
           ${bodyHtml}
           ${isInactive ? "" : gabSectionHtml(day.dateStr)}
           ${isInactive ? "" : cancelledBoxHtml(day.dateStr)}
@@ -2609,7 +2717,7 @@ function renderDayModal() {
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
-        <div class="modal-body">${noServiceHtml(state.selectedDay, "noservice-modal")}${eventsHtml}${gabSectionHtml(state.selectedDay)}${cancelledBoxHtml(state.selectedDay)}${dayNoticeEditorHtml(state.selectedDay)}</div>
+        <div class="modal-body">${noServiceHtml(state.selectedDay, "noservice-modal")}${dayOthersHtml(state.selectedDay, "dayother-modal")}${eventsHtml}${gabSectionHtml(state.selectedDay)}${cancelledBoxHtml(state.selectedDay)}${dayNoticeEditorHtml(state.selectedDay)}</div>
         <div class="modal-footer">
           ${canEdit() ? `<button id="add-event-day" class="btn btn-primary">
             <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -2624,6 +2732,7 @@ function renderDayModal() {
   $("#day-modal-container").querySelectorAll("[data-close-day-modal]").forEach((el) => {
     el.addEventListener("click", () => {
       state.selectedDay = null;
+      state.dayNoticeUI = null;
       confirmingDelete = null;
       renderDayModal();
     });
@@ -2635,12 +2744,7 @@ function renderDayModal() {
   bindEventCardHandlers($("#day-modal-container"));
   bindRestoreHandlers($("#day-modal-container"));
   bindGabHandlers($("#day-modal-container"));
-  $("#noservice-save")?.addEventListener("click", async () => {
-    await saveDayNotice(state.selectedDay, $("#noservice-reason")?.value || "");
-  });
-  $("#noservice-remove")?.addEventListener("click", async () => {
-    await removeDayNotice(state.selectedDay);
-  });
+  bindDayNoticeHandlers($("#day-modal-container"));
 }
 
 // ─── Eventos fixos cancelados: listar e restaurar ───
@@ -6206,7 +6310,8 @@ function buildWeeklyProgramHtml() {
   const dowBlocks = eventsByDay.map(({ date, dateStr, events }) => {
     const periods = getSpecialPeriodsForDate(dateStr);
     const dayNotice = getDayNotice(dateStr);
-    if (!events.length && periods.length === 0 && !dayNotice) return "";
+    const dayOthers = getDayOthers(dateStr);
+    if (!events.length && periods.length === 0 && !dayNotice && dayOthers.length === 0) return "";
     const dowName = DOW_LABEL_FULL[date.getDay()];
     const dayNum = date.getDate();
     const monthShort = MONTH_SHORT_LIST[date.getMonth()];
@@ -6229,7 +6334,8 @@ function buildWeeklyProgramHtml() {
     const noServLi = dayNotice
       ? `<li style="list-style:none;margin-left:-18px;"><span style="display:inline-block;background:#000;color:#ff2a2a;font-weight:700;padding:3px 10px;border-radius:4px;">${escapeHtml(NOSERVICE_TEXT)}</span>${(dayNotice.reason || "").trim() ? ` <em>— ${escapeHtml(dayNotice.reason.trim())}</em>` : ""}</li>`
       : "";
-    const allRows = noServLi + rows + periodLis;
+    const othersLis = dayOthers.map(t => `<li style="list-style:none;margin-left:-18px;"><em>Aviso: ${escapeHtml(t)}</em></li>`).join("");
+    const allRows = noServLi + othersLis + rows + periodLis;
     const body = allRows ? `<ul class="dow-events">${allRows}</ul>` : '';
     return `
       <div class="dow-block">
