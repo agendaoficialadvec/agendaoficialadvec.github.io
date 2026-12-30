@@ -2341,3 +2341,21 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
   .day .noservice .noservice-title, .day .noservice .noservice-reason { display: none; }
   .day .noservice::before { content: "\2715"; color: #ff2a2a; font-size: 20px; font-weight: 800; line-height: 1; }
 }
+
+
+/* ─── Barra de ferramentas: no celular em linhas organizadas ─── */
+.toolbar-atend, .toolbar-tools { display: contents; }   /* computador: layout inalterado */
+@media (max-width: 639px) {
+  .toolbar { padding: 12px; gap: 10px; }
+  .toolbar-spacer { display: none; }
+  .month-nav-group { width: 100%; justify-content: space-between; gap: 8px; }
+  .month-title { min-width: 0; flex: 1; font-size: 20px; }
+  .view-mode-toggle { width: 100%; display: flex; }
+  .view-mode-toggle .vm-btn { flex: 1; text-align: center; justify-content: center; }
+  .toolbar-atend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+  .toolbar-atend:not(:has(.btn:not(.hidden))) { display: none; }
+  .toolbar-atend .btn { width: 100%; justify-content: center; }
+  .toolbar-tools { display: flex; gap: 10px; width: 100%; }
+  .toolbar-tools .btn { flex: 1; justify-content: center; }
+  .toolbar-tools .btn-icon { flex: 0 0 auto; }
+}
