@@ -6796,14 +6796,39 @@ function setTodayView() {
   }
 }
 const goToToday = () => { setTodayView(); render(); };
+// Entra na visão Semana SEMPRE na semana atual (se hoje for antes do início da agenda, na 1ª semana ativa).
+function goToCurrentWeek() {
+  state.viewMode = "week";
+  setTodayView();
+  render();
+}
+// Celular (< 640px): visão padrão = Semana; computador/tablet: Mês.
+const isMobileScreen = () => window.matchMedia("(max-width: 639px)").matches;
+function applyDefaultView() {
+  setTodayView();
+  state.viewMode = isMobileScreen() ? "week" : "month";
+}
 
 // Inicializa a visão no mês e na semana atuais já no carregamento (antes do
 // primeiro render, que só ocorre após o login). A navegação posterior atualiza
 // o state normalmente, então isto roda só uma vez.
-setTodayView();
+applyDefaultView();
 // Aplica o cabeçalho com os valores padrão já no carregamento (o listener do
 // Firestore sobrescreve com a config salva assim que o usuário aprovado entra).
 applyHeaderConfig();
+// Ao voltar para a aba/app depois de um tempo em segundo plano (comum no celular), reabre na semana/mês atual
+// — somente se não houver nenhuma janela aberta (para não perder o que a pessoa estava preenchendo).
+{
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!hiddenAt || Date.now() - hiddenAt < 30 * 60 * 1000) return;
+    hiddenAt = 0;
+    if (state.auth.view !== "app" || document.querySelector(".overlay")) return;
+    applyDefaultView();
+    render();
+  });
+}
 $("#today-btn").addEventListener("click", goToToday);
 $("#today-btn-mobile").addEventListener("click", goToToday);
 
@@ -6815,21 +6840,7 @@ $("#view-month-btn").addEventListener("click", () => {
 });
 $("#view-week-btn").addEventListener("click", () => {
   if (state.viewMode === "week") return;
-  state.viewMode = "week";
-  // Sempre abre na semana atual (hoje); se hoje estiver antes do início da agenda, usa a 1ª semana ativa
-  { const t = new Date(); state.weekStart = formatDate(startOfWeek(isMonthInactive(t.getFullYear(), t.getMonth()) ? new Date(2026, 11, 14) : t)); }
-  if (false) {
-    const anchor = new Date(state.viewYear, state.viewMonth, 15);
-    state.weekStart = formatDate(startOfWeek(anchor));
-  } else {
-    // Sincroniza com o mês atualmente visualizado, se a semana ficou "longe"
-    const wsDate = parseDate(state.weekStart);
-    if (wsDate.getFullYear() !== state.viewYear || wsDate.getMonth() !== state.viewMonth) {
-      const anchor = new Date(state.viewYear, state.viewMonth, 15);
-      state.weekStart = formatDate(startOfWeek(anchor));
-    }
-  }
-  render();
+  goToCurrentWeek();
 });
 
 $("#add-btn").addEventListener("click", () => {
