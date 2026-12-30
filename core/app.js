@@ -532,6 +532,7 @@ const state = {
   locations: [],
   ministryLabels: {},
   customMinistries: {},      // { key: { label, color, text } } — tipos cadastrados pelo admin
+  cancelledPanel: null,        // data (YYYY-MM-DD) do painel de cultos fixos cancelados
   dayNoticeUI: null,         // painel 'Aviso do dia' no modal: null | menu | none | other | askcancel
   dayNotices: {},            // { "YYYY-MM-DD": { noService: true, reason } } — vem de monthlyNotices (id "dia-YYYY-MM-DD")
   monthlyNotices: {},        // { "YYYY-MM": { biblicalReading, prayerMotives, monthVerse, verseReference } }
@@ -2286,6 +2287,7 @@ function render() {
   const leadEl = $(".leadership");
   if (leadEl) { leadEl.classList.toggle("editable", isAdminUser()); leadEl.title = isAdminUser() ? "Editar dirigentes" : ""; }
   renderGabListModal();
+  renderCancelledPanel();
 
   if (showMonth) {
     renderCalendar();
@@ -2459,6 +2461,7 @@ function renderCalendar() {
             <span class="day-name-full">${DAY_NAMES_MED[dow]}</span>
           </span>
           <div style="display: flex; align-items: center; gap: 6px;">
+            ${isInactive ? "" : cancelledFlagHtml(day.dateStr)}
             ${visits.length > 0 ? `<span class="day-gab day-vis" title="Visita pastoral: ${visits.length} ${visits.length === 1 ? "visita" : "visitas"}">${VIS_ICON}${visits.length > 1 ? visits.length : ""}</span>` : ""}
             ${gabs.length > 0 ? `<span class="day-gab" title="Gabinete pastoral: ${gabs.length} ${gabs.length === 1 ? "atendimento" : "atendimentos"}">${GAB_ICON}${gabs.length > 1 ? gabs.length : ""}</span>` : ""}
             ${evs.length > 0 ? `<span class="day-count">${evs.length}</span>` : ""}
@@ -2544,14 +2547,16 @@ function renderWeekView(customDates) {
             <div class="week-day-eyebrow">${dayName}</div>
             <div class="week-day-date"><span class="day-num-big">${day.date.getDate()}</span>${monthShort}</div>
           </div>
-          ${evs.length > 0 ? `<div class="week-day-count">${evs.length} ${evs.length === 1 ? "evento" : "eventos"}</div>` : ""}
+          <div class="week-day-right">
+            ${isInactive ? "" : cancelledFlagHtml(day.dateStr)}
+            ${evs.length > 0 ? `<div class="week-day-count">${evs.length} ${evs.length === 1 ? "evento" : "eventos"}</div>` : ""}
+          </div>
         </header>
         <div class="week-day-body">
           ${isInactive ? "" : noServiceHtml(day.dateStr, "noservice-week")}
           ${isInactive ? "" : dayOthersHtml(day.dateStr, "dayother-week")}
           ${bodyHtml}
           ${isInactive ? "" : gabSectionHtml(day.dateStr)}
-          ${isInactive ? "" : cancelledBoxHtml(day.dateStr)}
           ${addBtn}
           ${periodsHtml}
         </div>
@@ -2726,13 +2731,13 @@ function renderDayModal() {
           <div class="modal-title-block">
             <div class="modal-eyebrow">${dayName}</div>
             <div class="modal-title">${date.getDate()} de ${MONTH_NAMES[date.getMonth()]} de ${date.getFullYear()}</div>
-            <div class="modal-meta">${evs.length} ${evs.length === 1 ? "evento" : "eventos"}</div>
+            <div class="modal-meta">${evs.length} ${evs.length === 1 ? "evento" : "eventos"}${cancelledFlagHtml(state.selectedDay)}</div>
           </div>
           <button class="modal-close" data-close-day-modal>
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
-        <div class="modal-body">${noServiceHtml(state.selectedDay, "noservice-modal")}${dayOthersHtml(state.selectedDay, "dayother-modal")}${eventsHtml}${gabSectionHtml(state.selectedDay)}${cancelledBoxHtml(state.selectedDay)}${dayNoticeEditorHtml(state.selectedDay)}</div>
+        <div class="modal-body">${noServiceHtml(state.selectedDay, "noservice-modal")}${dayOthersHtml(state.selectedDay, "dayother-modal")}${eventsHtml}${gabSectionHtml(state.selectedDay)}${dayNoticeEditorHtml(state.selectedDay)}</div>
         <div class="modal-footer">
           ${canEdit() ? `<button id="add-event-day" class="btn btn-primary">
             <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -2783,6 +2788,61 @@ function cancelledBoxHtml(dateStr) {
         </div>`).join("")}
     </div>`;
 }
+
+// Ícone discreto: há culto(s) fixo(s) cancelado(s) neste dia → clique abre o painel para restaurar (só editores).
+const CANCEL_FLAG_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+function cancelledFlagHtml(dateStr) {
+  if (!canEdit()) return "";
+  const n = getCancelledRecurringForDate(dateStr).length;
+  if (!n) return "";
+  const t = `${n} ${n === 1 ? "culto fixo cancelado" : "cultos fixos cancelados"} neste dia — clique para restaurar`;
+  return `<span class="cancelled-flag" role="button" tabindex="0" data-cancelled-day="${dateStr}" title="${t}" aria-label="${t}">${CANCEL_FLAG_ICON}${n > 1 ? `<b>${n}</b>` : ""}</span>`;
+}
+function renderCancelledPanel() {
+  let box = document.getElementById("cancelled-panel-container");
+  if (!box) { box = document.createElement("div"); box.id = "cancelled-panel-container"; document.body.appendChild(box); }
+  const d = state.cancelledPanel;
+  const list = d && canEdit() ? getCancelledRecurringForDate(d) : [];
+  if (!d || list.length === 0) { state.cancelledPanel = null; box.innerHTML = ""; return; }
+  const date = parseDate(d);
+  box.innerHTML = `
+    <div class="overlay" data-close-cancelled style="z-index: 80;">
+      <div class="modal" onclick="event.stopPropagation()" style="max-width: 460px;">
+        <div class="modal-header">
+          <div class="modal-title-block">
+            <div class="modal-eyebrow">Cultos fixos cancelados</div>
+            <div class="modal-title">${date.getDate()} de ${MONTH_NAMES[date.getMonth()]} de ${date.getFullYear()}</div>
+          </div>
+          <button class="modal-close" data-close-cancelled aria-label="Fechar">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          ${list.map(t => `
+            <div class="cancelled-item">
+              <div class="cancelled-item-name"><strong>${escapeHtml(t.title)}</strong>${t.time ? ` · ${escapeHtml(formatTime(t.time))}` : ""}</div>
+              <button type="button" class="restore-btn" data-restore-slot="${t.slotId}">↩ Restaurar</button>
+            </div>`).join("")}
+          <div class="field-hint" style="margin-top:10px; color: var(--muted); font-size: 12px;">Restaurar devolve o culto a este dia com os dados padrão.</div>
+        </div>
+      </div>
+    </div>`;
+  box.querySelectorAll("[data-close-cancelled]").forEach(el => el.addEventListener("click", () => { state.cancelledPanel = null; renderCancelledPanel(); }));
+  bindRestoreHandlers(box);
+}
+// Clique/Enter no ícone (captura: não abre o dia por baixo)
+document.addEventListener("click", (e) => {
+  const f = e.target.closest && e.target.closest("[data-cancelled-day]");
+  if (!f) return;
+  e.stopPropagation(); e.preventDefault();
+  state.cancelledPanel = f.dataset.cancelledDay;
+  renderCancelledPanel();
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.cancelledPanel) { state.cancelledPanel = null; renderCancelledPanel(); e.stopPropagation(); return; }
+  const f = e.target.closest && e.target.closest("[data-cancelled-day]");
+  if (f && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); f.click(); }
+}, true);
 
 function bindRestoreHandlers(rootEl) {
   if (!rootEl) return;

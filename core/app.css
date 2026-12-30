@@ -2359,3 +2359,19 @@ img.person-photo-thumb:hover { transform: scale(1.06); }
   .toolbar-tools .btn { flex: 1; justify-content: center; }
   .toolbar-tools .btn-icon { flex: 0 0 auto; }
 }
+
+
+/* ─── Ícone "culto fixo cancelado neste dia" (substitui a caixa) ─── */
+.cancelled-flag {
+  display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+  color: var(--rose); background: rgba(160,82,76,.12); border: 1px solid rgba(160,82,76,.35);
+  border-radius: 999px; padding: 3px 7px; line-height: 1; font-size: 11px; font-weight: 700;
+}
+.cancelled-flag svg { width: 13px; height: 13px; }
+.cancelled-flag b { font-weight: 800; }
+.cancelled-flag:hover { background: rgba(160,82,76,.22); }
+.week-day-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.modal-meta .cancelled-flag { margin-left: 8px; vertical-align: middle; }
+.day .cancelled-flag { padding: 2px 5px; }
+.day .cancelled-flag svg { width: 11px; height: 11px; }
+@media (max-width: 639px) { .day .cancelled-flag { display: none; } }
